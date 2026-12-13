@@ -47,9 +47,13 @@ export function useYouTube() {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const pendingRef = useRef<number | null>(null);
   const volumeRef = useRef(volume);
+  // The player reports its position a few times a second. Between reports the
+  // clock counts on from the last one, so the spectrum can follow each frame.
+  const clock = useRef({ sounding: false, time: 0, at: 0, reported: 0 });
 
   const select = useCallback((idx: number) => {
     setEnabled(true);
+    clock.current.sounding = false;
     setIndex(idx);
     setTime(0);
     setDuration(RELEASES[idx].duration);
@@ -68,6 +72,7 @@ export function useYouTube() {
   useEffect(() => {
     if (!enabled) return;
     let mounted = true;
+    const c = clock.current;
     const init = () => {
       if (!mounted || !hostRef.current || playerRef.current || !window.YT) return;
       const api = window.YT;
@@ -103,6 +108,7 @@ export function useYouTube() {
             } catch {}
           },
           onError: () => {
+            c.sounding = false;
             if (mounted) {
               setPlaying(false);
               setUnavailable(true);
@@ -110,6 +116,14 @@ export function useYouTube() {
           },
           onStateChange: (e: { data: number; target: YTPlayer }) => {
             if (!mounted) return;
+            // Buffering, cued and paused are all silent.
+            c.sounding = e.data === api.PlayerState.PLAYING;
+            if (c.sounding) {
+              try {
+                c.reported = c.time = e.target.getCurrentTime() || 0;
+              } catch {}
+              c.at = performance.now();
+            }
             if (e.data === api.PlayerState.PLAYING) {
               setPlaying(true);
               setUnavailable(false);
@@ -158,6 +172,7 @@ export function useYouTube() {
     }
     return () => {
       mounted = false;
+      c.sounding = false;
       try {
         playerRef.current?.destroy();
       } catch {}
@@ -195,12 +210,36 @@ export function useYouTube() {
 
   const seek = useCallback((value: number) => {
     setTime(value);
+    clock.current.time = value;
+    clock.current.at = performance.now();
     try {
       playerRef.current?.seekTo(value, true);
     } catch {}
   }, []);
 
   const enable = useCallback(() => setEnabled(true), []);
+
+  /** Seconds into the track that is audible now, or null when nothing sounds. */
+  const position = useCallback(() => {
+    const c = clock.current;
+    if (!c.sounding) return null;
+    const now = performance.now();
+    let time = c.time + (now - c.at) / 1000;
+    let reported = c.reported;
+    try {
+      const t = playerRef.current?.getCurrentTime();
+      if (typeof t === "number" && Number.isFinite(t)) reported = t;
+    } catch {}
+    if (reported !== c.reported) {
+      // A new report. Jump after a seek, otherwise close half of the drift.
+      c.reported = reported;
+      const drift = reported - time;
+      time = Math.abs(drift) > 0.2 ? reported : time + drift * 0.5;
+    }
+    c.time = time;
+    c.at = now;
+    return time;
+  }, []);
 
   const setVolume = useCallback((v: number) => {
     volumeRef.current = v;
@@ -218,6 +257,7 @@ export function useYouTube() {
     unavailable,
     index,
     playing,
+    position,
     time,
     duration,
     volume,

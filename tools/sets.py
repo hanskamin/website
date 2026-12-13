@@ -1,4 +1,4 @@
-"""Build the three interactive sets. Run from repo root with Blender 4.3.
+"""Build the two interactive sets. Run from repo root with Blender 4.3.
 blender -b -t 2 -P tools/sets.py -- software 1500 24
 Positions are quantized to a 0.25 mm grid and converted to Y up.
 """
@@ -249,7 +249,6 @@ def plant(x, y, z):
 
 
 gold = mat("dea554", 0.85, 0.25)
-chrome = mat("b9c1ca", 0.94, 0.18)
 black = mat("161619", 0.25, 0.31)
 face = (pi / 2, 0, 0)
 
@@ -406,175 +405,7 @@ def volunteering():
     light((5, 6, 6), (0, 0, 0), 900, 4, "fff5e2")
 
 
-def music():
-    cam((0, 0, 2.94), -0.145, 0.19, 13.46)
-    sc.world.node_tree.nodes["Background"].inputs[1].default_value = 0.12
-    bulb = mat("ffe3aa", glow=7)
-    hot = mat("ff933e", glow=3)
-    blackwood = mat("643521", grain=-1, r=0.26)
-    red = mat("a80f25", r=0.48)
-    dark = mat("231818", r=0.34)
-    # Rosewood stage, velvet drapery and a gilt proscenium.
-    box((0, 0, -0.34), (10.8, 6, 0.66), black, 0.14)
-    for j in range(20):
-        box((0, -2.846 + j * 0.3, 0), (10.65, 0.295, 0.08), blackwood, 0.009)
-    for h in [-0.14, -0.47]:
-        box((0, -3, h), (10.52, 0.04, 0.032), gold)
-    for i in range(64):
-        cyl((-5.11 + i * 0.162, -3.029, -0.31), 0.039, 0.042, bulb, face, n=12)
-    box((0, 2.64, 3.18), (10.56, 0.42, 6.36), black)
-    for i in range(3):
-        box(
-            (0, 1.89 - i * 0.118, 3.18),
-            (6.87 - i * 0.17, 0.17, 4.29 - i * 0.17),
-            [gold, black, hot][i],
-            0.05,
-        )
-    box((0, 1.54, 3.18), (6.41, 0.14, 3.83), black, 0.044)
-    for s in [-1, 1]:
-        verts = []
-        for j in range(31):
-            t = j / 30
-            for i in range(145):
-                u = i / 144
-                a = u * 16 * pi
-                verts.append(
-                    (
-                        s * (5.13 - u * (1.96 - 0.32 * sin(pi * t))),
-                        1.52 + 0.119 * cos(a + 0.34 * sin(a * 0.23 + t * 4)) - 0.53 * t,
-                        0.06 + 6.1 * t + 0.04 * cos(a),
-                    )
-                )
-        mesh(
-            verts,
-            [(i, i + 1, i + 146, i + 145) for i in range(145 * 30) if i % 145 != 144],
-            red,
-            smooth=True,
-        )
-        # Fly towers and moving heads.
-        for x in [4.95, 5.32]:
-            for y in [-0.67, -0.29]:
-                rod((s * x, y, 0), (s * x, y, 6.47), 0.051, chrome)
-        for j in range(16):
-            low = j * 0.397
-            rod((s * 4.95, -0.67, low), (s * 5.32, -0.67, low + 0.397), 0.027, chrome)
-            rod((s * 5.32, -0.67, low), (s * 4.95, -0.67, low + 0.397), 0.027, chrome)
-        for h in [2.46, 3.38, 4.30, 5.22]:
-            cyl((s * 4.60, -0.746, h), 0.231, 0.55, black, face)
-            cyl((s * 4.60, -1.027, h), 0.191, 0.025, hot, face)
-            cyl((s * 4.60, -1.049, h), 0.128, 0.025, bulb, face)
-        for i in range(2):
-            # Vintage bass cabinets with concentric rubber surrounds.
-            z = 0.60 + 1.14 * i
-            box((s * 4.37, -1.85, z), (1.27, 0.99, 1.123), black, 0.053)
-            box((s * 4.37, -2.35, z), (1.14, 0.027, 1.04), gold)
-            box((s * 4.37, -2.39, z), (1.09, 0.06, 1), dark)
-            for k, (r, c) in enumerate(
-                [(0.475, black), (0.431, "473b35"), (0.40, "181213"), (0.328, "34282a"), (0.14, black)]
-            ):
-                cyl((s * 4.37, -2.423 - 0.011 * k, z), r, 0.025, c, face)
-    box((0, -0.476, 6.34), (10.83, 0.55, 1.07), gold, 0.09)
-    box((0, -0.76, 6.34), (10.63, 0.09, 0.93), dark, 0.04)
-    text((0, -0.82, 6.33), "H A N S     K A M I N", 0.75, bulb, font="Sans-Bold")
-    for i in range(48):
-        for z in [5.948, 6.73]:
-            ball((-5.13 + 0.218 * i, -0.823, z), 0.043, bulb)
-    for i in range(8):
-        x = (i - 3.5) * 1.21
-        cyl((x, -0.53, 5.72), 0.21, 0.41, black, (0.33, 0, 0))
-        cyl((x, -0.476, 5.49), 0.167, 0.04, mat("ffc674" if i % 2 else "c6b1ff", glow=6), (0.33, 0, 0))
-    # Lacquered kit with rims, tension rods, cymbals and tripod feet.
-    drum = mat("ab3920", 0.26, 0.14, grain=17)
-    box((2.24, -0.01, 0.161), (3.12, 2.23, 0.254), black, 0.06)
-    cyl((2.21, -0.52, 0.97), 0.65, 0.79, drum, face)
-    for y in [-0.94, -0.1]:
-        cyl((2.21, y, 0.97), 0.67, 0.05, chrome, face)
-    cyl((2.21, -0.99, 0.97), 0.608, 0.035, "231c1d", face)
-    text((2.21, -1.016, 0.992), "HK", 0.56, "f4dfab", font="Sans-Regular")
-    for x, z, r, y in [
-        (1.44, 1.06, 0.34, -0.4),
-        (1.92, 1.84, 0.31, -0.23),
-        (2.61, 1.82, 0.35, -0.2),
-        (3.2, 0.95, 0.421, -0.23),
-    ]:
-        cyl((x, y, z), r, 0.48, drum)
-        for f in [-1, 1]:
-            cyl((x, y, z + 0.23 * f), r + 0.019, 0.054, chrome)
-        cyl((x, y, z + 0.263), r * 0.94, 0.02, ivory)
-        for j in range(10):
-            a = j * pi / 5
-            cyl((x + cos(a) * r, y + sin(a) * r, z), 0.018, 0.42, chrome, n=8)
-        rod((x, y, 0.29), (x, y, z), 0.023, chrome)
-    for x, h, r, y in [
-        (1, 2.36, 0.5, 0.05),
-        (3.17, 2.58, 0.6, 0.27),
-        (3.59, 1.89, 0.39, -0.73),
-        (1.28, 1.71, 0.29, -0.72),
-    ]:
-        cyl((x, y, h / 2 + 0.19), 0.022, h - 0.19, chrome)
-        cyl((x, y, h), r, 0.091, gold, (0.15, 0, 0.11), r2=0.105)
-        for j in range(3):
-            rod(
-                (x, y, 0.64), (x + 0.29 * cos(j * 2.094), y + 0.29 * sin(j * 2.094), 0.29), 0.02, chrome
-            )
-    # Electric piano with keybed, controls and leads.
-    for s in [-1, 1]:
-        for j in [-0.26, 0.26]:
-            rod((-2.61 + s * 1.05, j - 0.74, 0.05), (-2.61 - s * 1.05, j - 0.74, 1.43), 0.053, black)
-    box((-2.61, -0.74, 1.53), (3.01, 0.77, 0.22), red, 0.049)
-    box((-2.61, -0.74, 1.674), (2.96, 0.72, 0.11), black)
-    for j in range(35):
-        x = -3.957 + j * 0.079
-        box((x, -0.91, 1.75), (0.076, 0.442, 0.087), ivory, 0.005)
-        if j % 7 not in [2, 6]:
-            box((x + 0.038, -0.82, 1.817), (0.043, 0.26, 0.10), black, 0.004)
-        cyl((x, -0.51, 1.755), 0.022, 0.082, gold, n=8)
-    tube(
-        [
-            (-3.92, -0.46, 1.5),
-            (-4, -0.24, 0.61),
-            (-3.61, -0.7, 0.086),
-            (-2.72, -1.69, 0.073),
-            (-4, -1.77, 0.073),
-        ],
-        0.022,
-        black,
-    )
-    # Ribbon microphone in a chrome yoke.
-    cyl((0, -1.69, 0.079), 0.37, 0.08, black)
-    cyl((0, -1.69, 1.22), 0.029, 2.36, chrome)
-    box((0, -1.69, 2.62), (0.39, 0.32, 0.521), chrome, 0.129)
-    for j in range(6):
-        box((0, -1.85, 2.45 + 0.065 * j), (0.28, 0.027, 0.03), black)
-    tube(
-        [
-            (0, -1.67, 2.4),
-            (-0.06, -1.76, 1.9),
-            (0.06, -1.76, 0.98),
-            (0.16, -1.81, 0.11),
-            (-0.7, -2, 0.075),
-            (-1.48, -1.54, 0.074),
-        ],
-        0.014,
-        black,
-    )
-    for s in [-1, 1]:
-        box((2.42 * s, -2.42, 0.32), (1.3, 0.67, 0.49), black, 0.056, (0.22, 0, 0))
-        for j in range(12):
-            box(
-                (s * 2.42 + j * 0.09 - 0.5, -2.24, 0.595),
-                (0.042, 0.38, 0.02),
-                "373133",
-                0.003,
-                (0.22, 0, 0),
-            )
-        light((s * 3.53, -0.4, 0.24), (s * 4.05, 0.85, 3), 100, 1, "ff4726")
-        light((s * 3, -1, 5.54), (s * 2, 0, 0.59), 510, 1, "ffae62" if s == 1 else "aa7afe")
-    light((0, -5, 7), (0, 0, 0), 700, 5, "ffdeb1")
-    light((0, 1, 3), (0, -1.4, 2), 410, 2, "b997ff")
-
-
-{"music": music, "software": software, "volunteering": volunteering}[name]()
+{"software": software, "volunteering": volunteering}[name]()
 
 
 # The browser projects the baked lighting from this exact camera onto the
