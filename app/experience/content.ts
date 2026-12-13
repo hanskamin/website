@@ -54,14 +54,14 @@ export const TIMELINE: Role[] = [
     role: "Founding Engineer",
     co: "DPP Tech",
     link: "https://dpptech.com",
-    body: "First hire on a pre-seed AI startup. Led product & engineering from scratch -- shipped MVP to a rapidly growing set of beta users in Miami, FL.",
+    body: "First hire on a pre-seed AI startup. Led product & engineering from scratch and launched the beta with a rapidly growing user base in Miami.",
   },
   {
     year: "2019–23",
     role: "Software Engineer",
     co: "Walmart",
     link: "https://www.linkedin.com/posts/hanskamin_teamwalmart-activity-6450815886025584640-rrat?utm_source=share&utm_medium=member_desktop&rcm=ACoAAB2ZIl0B5TfpjC2rjj96rQ7y2-u5h33Psqs",
-    body: "Four years building in React + React Native on the frontend, plus heavy Node.js on the backend. Austin, TX.",
+    body: "Built an internal no-code workflow automation platform and workforce management solution for store managers across North, Central, and South America.",
   },
   {
     year: "2015–19",
