@@ -1139,6 +1139,7 @@ input {
   width: clamp(68px, 6vw, 100px);
   aspect-ratio: 1;
   border: 2px solid var(--forest);
+  border-radius: 18%;
   background: var(--green-800);
   overflow: hidden;
 }
