@@ -12,6 +12,8 @@ An interactive miniature tennis club built with Next.js and Three.js. The court 
 
 Move with WASD or the arrow keys. Press Space to toss, press it again in the green zone to serve, then swing with Space or a click. Hold a direction to aim. On touchscreens, drag on the left and tap on the right. Press P to pause and Escape to return home.
 
+Court audio starts muted. Enabling sound loads recordings of shots, grass bounces and a tournament crowd. See the [recording credits and sample offsets](public/static/audio/CREDITS.md) to edit the sound banks used by `audio.ts`.
+
 ## Development
 
 Run `bun install` and `bun dev`. Run `bun test tools/match.test.mjs` for the scoring and racquet contact checks. Run `bun run build` for the production build.

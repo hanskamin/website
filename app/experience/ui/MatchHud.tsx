@@ -33,7 +33,7 @@ export default function MatchHud({
     (value: boolean) => {
       if (!world) return;
       world.game.paused = value;
-      world.sfx.setAmbience(!value);
+      world.sfx.setActive(!value);
       stick.current = null;
       setKnob(null);
       setPaused(value);
@@ -127,7 +127,7 @@ export default function MatchHud({
   const start = () => {
     if (!world) return;
     world.sfx.unlock();
-    world.sfx.setAmbience(true);
+    world.sfx.setActive(true);
     world.game.startMatch();
   };
 

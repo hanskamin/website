@@ -108,7 +108,6 @@ export default function Experience() {
       world.game.setMode("match");
     } else if (lastView.current === "play" || lastView.current === null) {
       world.game.setMode("demo");
-      world.sfx.setAmbience(false);
     }
     lastView.current = view;
     setExpanded(false);

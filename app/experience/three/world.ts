@@ -180,7 +180,13 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
     onCall: (c) => opts.onCall(c),
     onSound: (name, volume) => {
       if (name === "bounce") effects.bounce(game.ball.p);
-      sfx.play(name, volume);
+      const { x, z } = game.ball.p;
+      const right = camera.matrixWorld.elements;
+      const width = view === "home" ? 23 : 11;
+      const pan = THREE.MathUtils.clamp((x * right[0] + z * right[2]) / width, -0.82, 0.82);
+      const distance =
+        view === "home" ? 0.53 : THREE.MathUtils.clamp((K.ARENA_Z - z) / (2 * K.ARENA_Z), 0, 1);
+      sfx.play(name, volume, pan, distance);
     },
   });
 
@@ -351,6 +357,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
     if (v === view && !instant) return;
     const switchRoom = ![view, v].every((id) => id === "play" || id === "home");
     view = v;
+    sfx.setActive(v === "home");
     areas.show(v);
     if (v === "play" && !seating) {
       seating = stadium.eastStand();
@@ -515,8 +522,10 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   renderer.setAnimationLoop(frame);
   const onVisibility = () => {
     if (document.hidden) {
+      sfx.setActive(false);
       renderer.setAnimationLoop(null);
     } else {
+      sfx.setActive(view === "home" || (view === "play" && !game.paused && game.phase !== "idle"));
       clock.getDelta();
       renderer.setAnimationLoop(frame);
     }

@@ -7,7 +7,7 @@ export type Who = "player" | "rival";
 export type Mode = "demo" | "match";
 export type Phase = "idle" | "serve" | "toss" | "rally" | "point" | "over";
 export type Call = { title: string; sub: string; tone: "good" | "bad" | "neutral" };
-export type SoundName = "hit" | "serve" | "bounce" | "net" | "applause" | "gasp";
+export type SoundName = "hit" | "serve" | "bounce" | "net" | "applause";
 
 export type GameSnapshot = {
   mode: Mode;
@@ -501,7 +501,7 @@ export class Game {
     } else {
       this.launch(tx, a.face * depth, T, true);
     }
-    this.struck(a, 0.55 + stretch * 0.1);
+    this.struck(a, 0.7 - stretch * 0.1);
   }
 
   private humanShot(a: Actor, q: number) {

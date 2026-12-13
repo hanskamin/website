@@ -320,7 +320,7 @@ function stage(group: THREE.Group, pickables: THREE.Object3D[]) {
     c.fillRect(0, 0, 1280, 720);
     c.fillStyle = "#fff7dd";
     c.textAlign = "center";
-    c.font = "italic 108px Georgia,serif";
+    c.font = "bold 94px Arial, sans-serif";
     c.fillText(track?.title ?? "", 640, 446, 1150);
     c.fillStyle = "#13052448";
     for (let y = 0; y < 720; y += 5) c.fillRect(0, y, 1280, 1);

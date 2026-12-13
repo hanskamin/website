@@ -217,7 +217,7 @@ def mug(x, y):
         0.059,
         green,
     )
-    text((x, y - 0.408, 0.42), "HK", 0.30, gold, font="Serif-Regular")
+    text((x, y - 0.408, 0.42), "HK", 0.30, gold, font="Sans-Regular")
 
 
 def plant(x, y, z):
@@ -322,7 +322,7 @@ def software():
             ["Algorithms", "THE WEB", "TYPESCRIPT", "Computer Science"][i],
             0.113,
             gold,
-            font="Serif-Bold",
+            font="Sans-Bold",
         )
     light((-5, -6, 10), (0, 0, 1), 1800, 5, "ffeac8")
     light((5, 4, 8), (0, 0, 2), 1600, 4, "fff4dd")
@@ -364,7 +364,7 @@ def volunteering():
             0.208,
             "332214",
             (0, 0, 0),
-            "Serif-Bold",
+            "Sans-Bold",
         )
         text(
             (s * 2.66, -3.41, 0.763),
@@ -475,7 +475,7 @@ def music():
                 cyl((s * 4.37, -2.423 - 0.011 * k, z), r, 0.025, c, face)
     box((0, -0.476, 6.34), (10.83, 0.55, 1.07), gold, 0.09)
     box((0, -0.76, 6.34), (10.63, 0.09, 0.93), dark, 0.04)
-    text((0, -0.82, 6.33), "H A N S     K A M I N", 0.75, bulb, font="Serif-Bold")
+    text((0, -0.82, 6.33), "H A N S     K A M I N", 0.75, bulb, font="Sans-Bold")
     for i in range(48):
         for z in [5.948, 6.73]:
             ball((-5.13 + 0.218 * i, -0.823, z), 0.043, bulb)
@@ -490,7 +490,7 @@ def music():
     for y in [-0.94, -0.1]:
         cyl((2.21, y, 0.97), 0.67, 0.05, chrome, face)
     cyl((2.21, -0.99, 0.97), 0.608, 0.035, "231c1d", face)
-    text((2.21, -1.016, 0.992), "HK", 0.56, "f4dfab", font="Serif-Regular")
+    text((2.21, -1.016, 0.992), "HK", 0.56, "f4dfab", font="Sans-Regular")
     for x, z, r, y in [
         (1.44, 1.06, 0.34, -0.4),
         (1.92, 1.84, 0.31, -0.23),
