@@ -266,26 +266,13 @@ input {
   gap: 2px;
   height: 12px;
 }
+/* LiveEq sets the height of each bar from the song. */
 .eq i {
   width: 3px;
   height: 100%;
   background: var(--yellow);
   transform-origin: bottom;
-  animation: eq 0.7s ease-in-out infinite alternate;
-}
-.eq i:nth-child(2) {
-  animation-duration: 0.5s;
-}
-.eq i:nth-child(3) {
-  animation-duration: 0.9s;
-}
-@keyframes eq {
-  from {
-    transform: scaleY(0.25);
-  }
-  to {
-    transform: scaleY(1);
-  }
+  transform: scaleY(0.16);
 }
 /* ── Content panel ────────────────────────────────────────────── */
 .panel {
@@ -356,23 +343,9 @@ input {
 
 /* ── Music ────────────────────────────────────────────────────── */
 .now {
-  display: grid;
-  grid-template-columns: 128px minmax(0, 1fr);
-  gap: 16px;
   padding: 14px;
   border: 1px solid var(--cream-faint);
   background: rgba(6, 24, 15, 0.6);
-}
-.now-art {
-  aspect-ratio: 1;
-  overflow: hidden;
-  border: 1px solid rgba(216, 178, 90, 0.5);
-  background: var(--green-800);
-}
-.now-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 .now-title {
   margin: 2px 0 0;
@@ -1029,8 +1002,6 @@ input {
     padding: 4px 18px calc(26px + env(safe-area-inset-bottom));
   }
   .now {
-    grid-template-columns: 92px minmax(0, 1fr);
-    gap: 12px;
     padding: 12px;
   }
   .now-title {
@@ -1638,7 +1609,6 @@ input {
 .tag,
 .now,
 .photo,
-.now-art,
 .scorebug,
 .call span {
   border-radius: 10px;
@@ -1672,35 +1642,6 @@ input {
   background: #ffe7bb;
 }
 .view-music .lede a { color:var(--gold) }
-.view-music .record {
-  position: relative;
-  align-self: center;
-  isolation: isolate;
-  padding-right: 16%;
-}
-.record::before {
-  content: "";
-  position: absolute;
-  inset: 2% 0 2% 20%;
-  z-index: -1;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle, #161015 3%, #dc9960 4% 29%, transparent 30%),
-    repeating-radial-gradient(circle,#0c0a1066 0 1px,transparent 1px 2px),
-    conic-gradient(#0c0a10,#646068 11%,#231d28 19%,#0c0a10 44%,#746978 60%,#0c0a10 68%);
-  outline: 1px solid #f5dbaf63;
-  animation: vinyl 3s linear infinite paused;
-}
-.spinning::before {
-  animation-play-state: running;
-}
-@keyframes vinyl {
-  to {transform:rotate(1turn)}
-}
-.record .now-art {
-  border-radius: 4px;
-  box-shadow: 2px 5px 11px #0c0a1063;
-}
 .view-software {
   --forest: #0b3331;
   --gold: #91f0bb;
@@ -1731,9 +1672,6 @@ input {
   border: 6px solid #f7efdc;
   border-radius: 3px;
   box-shadow: 0 5px 14px #0d211c88;
-}
-.now-art {
-  background: center/cover url("/_next/image?url=%2Fstatic%2Fimages%2Fconcert2.jpeg&w=384&q=75");
 }
 .now-title {
   font-size: 24px;
@@ -1853,10 +1791,6 @@ input {
 .view-home:not(.is-ready) canvas {
   opacity: 0;
 }
-.now-art img:not(.loaded),
-.now-art img[hidden] {
-  display: none;
-}
 .pick-hint {
   position: absolute;
   bottom: 5vh;
@@ -1928,4 +1862,135 @@ input {
 }
 .sound[hidden] {
   display: none;
+}
+
+/* Music: the cover of the current release is the whole scene. */
+.view-music .stage canvas {
+  visibility: hidden;
+}
+.album {
+  position: absolute;
+  inset: 0 calc(var(--panel-w) + 24px) 0 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  animation: album-in 0.65s var(--ease) both;
+}
+@keyframes album-in {
+  from {
+    opacity: 0;
+    transform: scale(1.05);
+  }
+}
+.album-art,
+.album-glow {
+  grid-area: 1 / 1;
+  position: relative;
+  width: min(70cqw, 70cqh);
+  aspect-ratio: 1;
+}
+.album-glow {
+  filter: blur(46px) saturate(1.5);
+  opacity: 0.5;
+  transform: translateY(5%) scale(0.92);
+  pointer-events: none;
+}
+.album-art {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: #30192b center/cover;
+  box-shadow:
+    0 34px 60px -28px #2a0f2280,
+    0 2px 8px #2a0f2230;
+  outline-offset: 5px;
+  cursor: pointer;
+}
+.album img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.album img.loaded {
+  opacity: 1;
+}
+/* The small YouTube cover has black bars above and below the picture. */
+.album img.barred {
+  transform: scale(1.34);
+}
+.album-art::after {
+  content: "";
+  position: absolute;
+  inset: 45% 0 0;
+  background: linear-gradient(#1a0a1600, #1a0a16b8);
+  opacity: 0.45;
+  transition: opacity 0.4s;
+  pointer-events: none;
+}
+.album-art.is-playing::after {
+  opacity: 1;
+}
+.album-waves {
+  position: absolute;
+  z-index: 1;
+  left: 5%;
+  bottom: 6%;
+  width: 90%;
+  height: 32%;
+  pointer-events: none;
+}
+.album-play {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  padding-left: 4px;
+  border-radius: 50%;
+  background: #1a0a16b3;
+  color: var(--cream);
+  transform: translate(-50%, -50%);
+  transition:
+    opacity 0.25s,
+    transform 0.25s var(--ease);
+}
+.album-art:hover .album-play {
+  transform: translate(-50%, -50%) scale(1.07);
+}
+.album-art.is-playing .album-play {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.8);
+}
+@media (max-width: 859px) {
+  .album {
+    inset: calc(58px + env(safe-area-inset-top)) 0 56dvh;
+  }
+  .album-art,
+  .album-glow {
+    width: min(84cqw, 88cqh);
+  }
+  .album-art {
+    border-radius: 14px;
+  }
+  .album-play {
+    width: 60px;
+    height: 60px;
+  }
+}
+@media (max-height: 480px) {
+  .album {
+    inset: calc(52px + env(safe-area-inset-top)) 56vw 0 0;
+  }
+  .album-art,
+  .album-glow {
+    width: min(80cqw, 88cqh);
+  }
 }

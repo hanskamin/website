@@ -2,7 +2,7 @@ import * as THREE from "three";
 import * as K from "./constants";
 import type { ViewId } from "./constants";
 import { buildStadium } from "./stadium";
-import { buildAreas, sets, type Pick, type MonitorInfo, type MusicState } from "./areas";
+import { buildAreas, sets, type Pick, type MonitorInfo } from "./areas";
 import { createPlayers } from "./players";
 import { Game, type Call, type GameSnapshot } from "./game";
 import { createCourtCache } from "./courtCache";
@@ -56,7 +56,6 @@ export type WorldOptions = {
 export type WorldHandle = {
   setView: (v: ViewId, instant?: boolean) => void;
   setInsets: (right: number, bottom: number) => void;
-  setMusic: (s: MusicState) => void;
   setMonitor: (i: number) => void;
   setPhoto: (i: number) => void;
   reset: () => void;
@@ -246,6 +245,11 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       out.pitch = -tilt;
       return;
     }
+    if (view === "music") {
+      // Nothing is drawn here. The page shows the album artwork.
+      copyState(out, cur);
+      return;
+    }
     if (view !== "play") {
       const right = insets.right,
         bottom = insets.bottom;
@@ -393,8 +397,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const pickAt = (clientX: number, clientY: number) => {
-    const kind =
-      view === "software" ? "monitor" : view === "volunteering" ? "photo" : view === "music" ? "stage" : null;
+    const kind = view === "software" ? "monitor" : view === "volunteering" ? "photo" : null;
     if (!kind) return null;
     const r = canvas.getBoundingClientRect();
     ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
@@ -468,6 +471,14 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const frame = () => {
     const dt = Math.min(clock.getDelta(), 0.1);
     elapsed += dt;
+    if (view === "music") {
+      // The canvas is hidden on the music page.
+      if (!ready) {
+        ready = true;
+        opts.onReady();
+      }
+      return;
+    }
     const inside = areas.group.visible;
     stadium.group.visible = !inside;
     movers.visible = !inside;
@@ -542,7 +553,6 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       insets.right = right;
       insets.bottom = bottom;
     },
-    setMusic: areas.setMusic,
     setMonitor: areas.setMonitor,
     setPhoto: areas.setPhoto,
     game,

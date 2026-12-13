@@ -11,6 +11,8 @@ import { useYouTube } from "./useYouTube";
 import HomeHud, { Crest, HomeTools } from "./ui/HomeHud";
 import Panel from "./ui/Panel";
 import MusicPanel from "./ui/MusicPanel";
+import Artwork from "./ui/Artwork";
+import LiveEq from "./ui/LiveEq";
 import SoftwarePanel from "./ui/SoftwarePanel";
 import VolunteeringPanel from "./ui/VolunteeringPanel";
 import MatchHud from "./ui/MatchHud";
@@ -50,8 +52,6 @@ export default function Experience() {
   const [expanded, setExpanded] = useState(false);
   const [muted, setMuted] = useState(true);
   const music = useYouTube();
-  const toggleMusic = useRef(music.toggle);
-  toggleMusic.current = music.toggle;
   const viewRef = useRef(view);
   viewRef.current = view;
 
@@ -70,8 +70,7 @@ export default function Experience() {
           photos: VOL_PHOTOS.map((p) => photoUrl(p.src, small ? 828 : 1200)),
           reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
           onPick: (kind, index) => {
-            if (kind === "stage") toggleMusic.current();
-            else if (kind === "monitor") setRoleIdx(index);
+            if (kind === "monitor") setRoleIdx(index);
             else {
               setPhotoIdx(index);
               setPhotoHold((n) => n + 1);
@@ -139,17 +138,6 @@ export default function Experience() {
 
   // Mirror UI state into the scene.
   const track = RELEASES[music.index];
-  useEffect(() => {
-    if (view !== "music" && !music.playing) return;
-    world?.setMusic({
-      playing: music.playing,
-      index: music.index,
-      title: track.title,
-      year: track.year,
-      videoId: track.id,
-      total: RELEASES.length,
-    });
-  }, [world, music.playing, music.index, track, view]);
   useEffect(() => world?.setMonitor(roleIdx), [world, roleIdx]);
   useEffect(() => world?.setPhoto(photoIdx), [world, photoIdx]);
   useEffect(() => world?.sfx.setMuted(muted), [world, muted]);
@@ -208,11 +196,7 @@ export default function Experience() {
         <div className="topbar-right">
           {music.playing && view !== "music" && (
             <Link href="/music" className="chip chip-live">
-              <span className="eq" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
+              <LiveEq music={music} />
               <span className="chip-text">{track.title}</span>
             </Link>
           )}
@@ -244,7 +228,8 @@ export default function Experience() {
 
       {view === "home" && <HomeHud failed={failed} reset={() => world?.reset()} />}
 
-      {!failed && area && (
+      {view === "music" && <Artwork music={music} />}
+      {area && (view === "music" || !failed) && (
         <div className="pick-hint">
           <svg
             viewBox="0 0 24 24"
@@ -258,7 +243,7 @@ export default function Experience() {
             <path d="m7 7 13 5-6 2-2 6zM7 1v3M1 7h3m-1-4 2 2m6 0 2-2M5 11l-2 2" />
           </svg>
           {view === "music"
-            ? "Click the stage screen to " + (music.playing ? "pause" : "play")
+            ? "Click the artwork to " + (music.playing ? "pause" : "play")
             : view === "software"
               ? "Select a role on the computer"
               : "Pick a print to see it up close"}

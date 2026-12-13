@@ -28,26 +28,6 @@ export default function MusicPanel({ music }: { music: MusicPlayer }) {
       </p>
 
       <section className="now" aria-label="Now playing">
-        <div className={`record${music.playing ? " spinning" : ""}`}>
-          <div className="now-art">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              key={r.id}
-              src={`https://i.ytimg.com/vi/${r.id}/maxresdefault.jpg`}
-              alt=""
-              onLoad={(e) => e.currentTarget.classList.add("loaded")}
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (img.dataset.fallback) {
-                  img.hidden = true;
-                } else {
-                  img.dataset.fallback = "1";
-                  img.src = `https://i.ytimg.com/vi/${r.id}/hqdefault.jpg`;
-                }
-              }}
-            />
-          </div>
-        </div>
         <div className="now-main">
           {music.playing && <p className="label">Now playing</p>}
           <h2 className="now-title">{r.title}</h2>
