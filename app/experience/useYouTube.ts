@@ -41,6 +41,7 @@ export function useYouTube() {
   const [duration, setDuration] = useState(RELEASES[0].duration);
   const [volume, setVolumeState] = useState(80);
   const [ready, setReady] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
 
   const playerRef = useRef<YTPlayer | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -88,20 +89,30 @@ export function useYouTube() {
           onReady: (e: { target: YTPlayer }) => {
             if (!mounted) return;
             setReady(true);
+            setUnavailable(false);
             try {
               e.target.setVolume(volumeRef.current);
               const d = e.target.getDuration();
               if (d) setDuration(d);
               if (pendingRef.current != null) {
+                const pending = pendingRef.current;
                 pendingRef.current = null;
-                e.target.playVideo();
+                if (pending !== start) e.target.loadVideoById(RELEASES[pending].id);
+                else e.target.playVideo();
               }
             } catch {}
+          },
+          onError: () => {
+            if (mounted) {
+              setPlaying(false);
+              setUnavailable(true);
+            }
           },
           onStateChange: (e: { data: number; target: YTPlayer }) => {
             if (!mounted) return;
             if (e.data === api.PlayerState.PLAYING) {
               setPlaying(true);
+              setUnavailable(false);
               try {
                 const d = e.target.getDuration();
                 if (d) setDuration(d);
@@ -133,6 +144,10 @@ export function useYouTube() {
         const tag = document.createElement("script");
         tag.id = tagId;
         tag.src = "https://www.youtube.com/iframe_api";
+        tag.onerror = () => {
+          if (mounted) setUnavailable(true);
+          tag.remove();
+        };
         document.body.appendChild(tag);
       }
       const prev = window.onYouTubeIframeAPIReady;
@@ -175,10 +190,7 @@ export function useYouTube() {
     } catch {}
   }, [playing, index, select]);
 
-  const prev = useCallback(
-    () => select((index - 1 + RELEASES.length) % RELEASES.length),
-    [index, select],
-  );
+  const prev = useCallback(() => select((index - 1 + RELEASES.length) % RELEASES.length), [index, select]);
   const next = useCallback(() => select((index + 1) % RELEASES.length), [index, select]);
 
   const seek = useCallback((value: number) => {
@@ -203,6 +215,7 @@ export function useYouTube() {
     enable,
     enabled,
     ready,
+    unavailable,
     index,
     playing,
     time,

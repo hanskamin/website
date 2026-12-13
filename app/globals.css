@@ -658,43 +658,46 @@ button {
 .photo img.is-on {
   opacity: 1;
 }
+.album-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 1px;
+  font: italic 17px Georgia, serif;
+  color: var(--cream);
+}
 .photo-count {
-  position: absolute;
-  left: 10px;
-  bottom: 10px;
-  padding: 3px 8px;
-  background: rgba(11, 11, 10, 0.78);
-  font-size: 10px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--yellow);
+  font: 12px var(--mono);
+  color: var(--gold);
+  white-space: nowrap;
 }
 .photo-dots {
-  display: flex;
-  justify-content: center;
-  gap: 4px;
-  margin-top: 6px;
+  display:grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: 10px;
 }
 .photo-dots button {
-  width: 34px;
-  height: 28px;
   padding: 0;
-  border: 0;
-  background: transparent;
-  position: relative;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  overflow: hidden;
+  opacity: .65;
+  transition: opacity .25s, border-color .25s;
 }
-.photo-dots button::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  top: 12px;
-  height: 4px;
-  background: var(--cream-faint);
-  transition: background 0.18s;
+.photo-dots img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.7;
+  object-fit: cover;
 }
-.photo-dots button[aria-current="true"]::after {
-  background: var(--yellow);
+.photo-dots button:hover,
+.photo-dots button[aria-current="true"] {
+  opacity: 1;
+}
+.photo-dots button[aria-current="true"] {
+  border-color: var(--gold);
 }
 
 /* ── Match ────────────────────────────────────────────────────── */
@@ -1657,8 +1660,85 @@ button {
   font-size: 14px;
 }
 .now {
-  background: #04271f6e;
+  background: #1e091b5e;
   border-color: var(--cream-faint);
+}
+/* The room menus borrow the materials and accent colours of their sets. */
+.view-music {
+  --forest: #411d32;
+  --gold: #f6c57e;
+  --yellow: #ffd397;
+}
+.view-music .panel {
+  background: radial-gradient(circle at 20% 0%, #58253a, #30192b 58%);
+}
+.view-music .release[aria-current] {
+  background: #fdcc9920;
+}
+.view-music .tbtn-play:hover {
+  background: #ffe7bb;
+}
+.view-music .lede a { color:var(--gold) }
+.view-music .record {
+  position: relative;
+  align-self: center;
+  isolation: isolate;
+  padding-right: 16%;
+}
+.record::before {
+  content: "";
+  position: absolute;
+  inset: 2% 0 2% 20%;
+  z-index: -1;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #161015 3%, #dc9960 4% 29%, transparent 30%),
+    repeating-radial-gradient(circle,#0c0a1066 0 1px,transparent 1px 2px),
+    conic-gradient(#0c0a10,#646068 11%,#231d28 19%,#0c0a10 44%,#746978 60%,#0c0a10 68%);
+  outline: 1px solid #f5dbaf63;
+  animation: vinyl 3s linear infinite paused;
+}
+.spinning::before {
+  animation-play-state: running;
+}
+@keyframes vinyl {
+  to {transform:rotate(1turn)}
+}
+.record .now-art {
+  border-radius: 4px;
+  box-shadow: 2px 5px 11px #0c0a1063;
+}
+.view-software {
+  --forest: #0b3331;
+  --gold: #91f0bb;
+  --yellow: #aaffc6;
+}
+.view-software .panel {
+  background: linear-gradient(150deg, #103e36, #09292b);
+}
+.view-software .career-row[aria-current] {
+  background: #78edaa17;
+  box-shadow: inset 3px 0 #aaffc6;
+  border-radius: 3px 10px 10px 3px;
+}
+.view-software .career-year {
+  font-weight: bold;
+  white-space: nowrap;
+}
+.view-software .tag {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.view-volunteering {
+  --gold: #efd296;
+}
+.view-volunteering .panel {
+  background: linear-gradient(156deg, #204739, #0c302a);
+}
+.view-volunteering .photo {
+  border: 6px solid #f7efdc;
+  border-radius: 3px;
+  box-shadow: 0 5px 14px #0d211c88;
 }
 .now-art {
   background: center/cover url("/_next/image?url=%2Fstatic%2Fimages%2Fconcert2.jpeg&w=384&q=75");
@@ -1782,6 +1862,7 @@ button {
 .view-home:not(.is-ready) canvas {
   opacity: 0;
 }
+.now-art img:not(.loaded),
 .now-art img[hidden] {
   display: none;
 }

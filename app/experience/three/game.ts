@@ -13,6 +13,7 @@ export type GameSnapshot = {
   mode: Mode;
   phase: Phase;
   points: Record<Who, number>;
+  games: Record<Who, number>;
   labels: Record<Who, string>;
   serveNo: 1 | 2;
   winner: Who | null;
@@ -104,7 +105,7 @@ export class Game {
   private serveReadyAt = 0;
   private tossAt = 0;
   private tossApexAt = 0;
-  private tossApexH = 3.2;
+  private tossApexH = 2.72;
   private serveHitAt = 0;
   private serveContactAt = 0;
   private swingBusyUntil = 0;
@@ -230,7 +231,8 @@ export class Game {
       mode: this.mode,
       phase: this.phase,
       points: { ...this.points },
-      labels: { player: m, rival: b },
+      games: { player: this.winner === "player" ? 9 : 8, rival: this.winner === "rival" ? 8 : 7 },
+      labels: this.winner ? { player: "", rival: "" } : { player: m, rival: b },
       serveNo: this.serveNo,
       winner: this.winner,
     };
@@ -317,6 +319,7 @@ export class Game {
       this.launch(tx, tz, T, q > 0.3);
     }
     b.state = "live";
+    a.rig.contact(b.p);
     b.lastHit = a.id;
     b.bounces = 0;
     b.isServe = true;
@@ -365,6 +368,8 @@ export class Game {
       sub = player === rival ? `${names[player]} all` : `${names[player]} – ${names[rival]}`;
     }
     if (close && this.mode === "match" && who === "rival") sub = "Hawk-Eye confirms the call";
+    this.player.rig.react(who === "player");
+    this.rival.rig.react(who === "rival");
     this.winner = won;
     this.phase = "point";
     this.nextAt = this.now + (won ? 3.2 : 2.7);
@@ -478,7 +483,7 @@ export class Game {
     if (Math.random() < 0.62) tx = (o.x >= 0 ? -1 : 1) * rnd(1.6, wide);
     else tx = rnd(-2.4, 2.4);
     let depth = rnd(7.6, bold ? 11.3 : 10.9);
-    const T = (bold ? rnd(0.9, 1.06) : rnd(1.2, 1.48)) + stretch * 0.25 + (vsHuman ? 0.3 : 0);
+    const T = (bold ? rnd(0.9, 1.06) : rnd(1.12, 1.36)) + stretch * 0.25 + (vsHuman ? 0.34 : 0);
     const sigma = (0.6 + stretch * 1.0 + (bold ? 0.1 : 0)) * a.err;
     tx += gauss() * sigma;
     depth += gauss() * sigma * 1.2;
@@ -525,6 +530,7 @@ export class Game {
 
   private struck(a: Actor, volume: number) {
     const b = this.ball;
+    a.rig.contact(b.p);
     b.lastHit = a.id;
     b.bounces = 0;
     b.isServe = false;
@@ -565,11 +571,15 @@ export class Game {
       const a = this.player;
       if (b.state === "held" && now >= this.tossAt + 0.3) {
         a.rig.offHandPosition(b.p);
-        b.p.y = Math.max(b.p.y, 1.7);
-        b.p.x = a.x + (a.lefty ? -0.12 : 0.12) * a.face;
-        b.p.z = a.z + a.face * 0.42;
+        // Release from the palm and drift across the shoulder to the strike
+        // point, instead of snapping the ball to a fixed toss position.
         const vy = Math.sqrt(2 * g * (this.tossApexH - b.p.y));
-        b.v.set(0, vy, a.face * 0.12);
+        const rise = vy / g;
+        b.v.set(
+          (a.x + (a.lefty ? 0.194 : -0.194) * a.face - b.p.x) / rise,
+          vy,
+          (a.z + a.face * 0.39 - b.p.z) / rise,
+        );
         b.state = "toss";
         this.tossApexAt = now + vy / g;
         if (a.cpu) {
@@ -692,6 +702,7 @@ export class Game {
         }
       }
       if (this.phase === "toss" && a.id === "player") top = 0;
+      if (this.phase === "point" && this.nextAt - this.now > 1.75) top = 0;
       const dx = gx - a.x;
       const dz = gz - a.z;
       const d = Math.hypot(dx, dz);

@@ -17,7 +17,10 @@ export default function SoftwarePanel({
       first.current = false;
       return;
     }
-    rows.current[selected]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    rows.current[selected]?.scrollIntoView({
+      block: "nearest",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
   }, [selected]);
 
   const groups = ["FRONT", "BACK", "INFRA"];
@@ -25,14 +28,11 @@ export default function SoftwarePanel({
   return (
     <>
       <p className="lede">
-        Fullstack engineer. React / React Native / Node / Python. Currently at Reflex in
-        Austin, TX.
+        Fullstack engineer at Reflex in Austin, TX. I work with React, React Native, Node, and Python.
       </p>
 
       <section aria-label="Career">
-        <h2 className="section-title">
-          Career
-        </h2>
+        <h2 className="section-title">Career</h2>
         <ol className="career">
           {TIMELINE.map((t, i) => (
             <li
@@ -48,7 +48,7 @@ export default function SoftwarePanel({
                 type="button"
                 className="career-year"
                 onClick={() => onSelect(i)}
-                aria-label={`Show ${t.co} on the monitors`}
+                aria-label={`Show ${t.co} on the computer`}
               >
                 {t.year}
               </button>

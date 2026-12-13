@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import type { ViewId } from "./three/constants";
 import type { WorldHandle } from "./three/world";
 import type { Call, GameSnapshot } from "./three/game";
-import { RELEASES, STACK, TIMELINE, VOL_PHOTOS } from "./content";
+import { RELEASES, TIMELINE, VOL_PHOTOS } from "./content";
 import { useYouTube } from "./useYouTube";
 import HomeHud, { Crest, HomeTools } from "./ui/HomeHud";
 import Panel from "./ui/Panel";
@@ -50,6 +50,8 @@ export default function Experience() {
   const [expanded, setExpanded] = useState(false);
   const [muted, setMuted] = useState(true);
   const music = useYouTube();
+  const toggleMusic = useRef(music.toggle);
+  toggleMusic.current = music.toggle;
   const viewRef = useRef(view);
   viewRef.current = view;
 
@@ -65,11 +67,11 @@ export default function Experience() {
         const small = window.innerWidth < 820;
         handle = createWorld(canvas, {
           monitors: TIMELINE.map((t) => ({ year: t.year, role: t.role, co: t.co })),
-          stack: STACK.map((s) => s.label.toUpperCase()),
           photos: VOL_PHOTOS.map((p) => photoUrl(p.src, small ? 828 : 1200)),
           reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
           onPick: (kind, index) => {
-            if (kind === "monitor") setRoleIdx(index);
+            if (kind === "stage") toggleMusic.current();
+            else if (kind === "monitor") setRoleIdx(index);
             else {
               setPhotoIdx(index);
               setPhotoHold((n) => n + 1);
@@ -243,7 +245,7 @@ export default function Experience() {
 
       {view === "home" && <HomeHud failed={failed} reset={() => world?.reset()} />}
 
-      {!failed && (view === "volunteering" || view === "software") && (
+      {!failed && area && (
         <div className="pick-hint">
           <svg
             viewBox="0 0 24 24"
@@ -256,7 +258,11 @@ export default function Experience() {
           >
             <path d="m7 7 13 5-6 2-2 6zM7 1v3M1 7h3m-1-4 2 2m6 0 2-2M5 11l-2 2" />
           </svg>
-          {view === "software" ? "Select a monitor to explore my career" : "Select a frame to view the photo"}
+          {view === "music"
+            ? "Click the stage screen to " + (music.playing ? "pause" : "play")
+            : view === "software"
+              ? "Select a role on the computer"
+              : "Pick a print to see it up close"}
         </div>
       )}
       {area && (

@@ -2,11 +2,12 @@ import * as THREE from "three";
 import * as K from "./constants";
 import type { ViewId } from "./constants";
 import { buildStadium } from "./stadium";
-import { buildAreas, type MonitorInfo, type MusicState } from "./areas";
+import { buildAreas, sets, type Pick, type MonitorInfo, type MusicState } from "./areas";
 import { createPlayers } from "./players";
 import { Game, type Call, type GameSnapshot } from "./game";
 import { createCourtCache } from "./courtCache";
-import { matchEffects, park, grandstand } from "./matchEffects";
+import { matchEffects, park } from "./matchEffects";
+import { canvasTexture } from "./builder";
 import { Sfx } from "./audio";
 
 type PoseDef = { pos: [number, number, number]; target: [number, number, number]; fov: number };
@@ -14,7 +15,7 @@ type PoseDef = { pos: [number, number, number]; target: [number, number, number]
 // Camera positions, authored for a 16:10 screen and for a tall phone.
 const POSES: Record<"play", { land: PoseDef; port: PoseDef }> = {
   play: {
-    land: { pos: [0, 7.9, 26], target: [0, 0, 2.5], fov: 40 },
+    land: { pos: [0, 5.7, 22.75], target: [0, 0.59, 2.5], fov: 41 },
     port: { pos: [0, 17, 23.5], target: [0, 0, 2.5], fov: 62 },
   },
 };
@@ -44,10 +45,9 @@ const lerpAngle = (a: number, b: number, t: number) => {
 
 export type WorldOptions = {
   monitors: MonitorInfo[];
-  stack: string[];
   photos: string[];
   reducedMotion: boolean;
-  onPick: (kind: "monitor" | "photo", index: number) => void;
+  onPick: (kind: Pick, index: number) => void;
   onGameState: (s: GameSnapshot) => void;
   onCall: (c: Call | null) => void;
   onReady: () => void;
@@ -98,9 +98,9 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const camera = new THREE.PerspectiveCamera(31, 1.6, 0.3, 900);
 
   // A high afternoon sun.
-  scene.add(new THREE.HemisphereLight(0xfffaff, 0xffe4bf, 1.62));
-  const sun = new THREE.DirectionalLight(0xfff8df, 2.26);
-  sun.position.set(-22, 42, -26);
+  scene.add(new THREE.HemisphereLight(0xe3edff, 0xffead8, 2.07));
+  const sun = new THREE.DirectionalLight(0xfff0d7, 1.91);
+  sun.position.set(-18, 39, -11);
   sun.castShadow = true;
   const sc = sun.shadow.camera;
   sc.left = -26;
@@ -115,10 +115,10 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   sun.shadow.normalBias = 0.025;
   scene.add(sun, sun.target);
 
-  const stadium = buildStadium({ lowPower });
+  const stadium = buildStadium();
   const backdrop = park();
   stadium.group.add(backdrop);
-  let seating: THREE.Mesh | undefined;
+  let seating: THREE.Group | undefined;
   scene.add(stadium.group);
   const areas = buildAreas(opts);
   scene.add(areas.group);
@@ -154,17 +154,27 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const effects = matchEffects();
   movers.add(effects.group);
   const sfx = new Sfx();
+  const soft = canvasTexture(128, 128, (c) => {
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 63);
+    g.addColorStop(0, "#061503");
+    g.addColorStop(0.43, "#061503b8");
+    g.addColorStop(1, "#06150300");
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  });
   const contact = [rigs.player, rigs.rival].map(() => {
-    const shadow = blob.clone();
-    shadow.scale.set(3, 4, 1);
-    shadow.material = blob.material.clone();
-    shadow.material.opacity = 0.27;
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false, opacity: 0.56 }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.scale.set(1.4, 0.98, 1);
     movers.add(shadow);
     return shadow;
   });
   const game = new Game(rigs, {
     onState: (s) => {
-      stadium.setScore(s.labels.player, s.labels.rival, s.mode === "match");
+      stadium.setScore(s);
       opts.onGameState(s);
     },
     onCall: (c) => opts.onCall(c),
@@ -213,8 +223,8 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       const mobile = (width < 760 && height > 480) || (aspect <= 0.9 && height > 540);
       const extra = Math.max(0, Math.sin(tilt) - Math.sin(0.61)) * 36;
       const span = mobile
-        ? Math.max(46 / aspect, (32 + extra) / 0.356)
-        : Math.max(45 / (aspect * 0.628), 36.5 + extra);
+        ? Math.max(54 / aspect, (37 + extra) / 0.356)
+        : Math.max(52 / (aspect * 0.63), 40.5 + extra);
       const dist = 108;
       out.tan = span / (2 * dist);
       out.ox = mobile ? 0 : -0.15;
@@ -222,9 +232,9 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       const a =
         angle + (cache || opts.reducedMotion ? 0 : 0.014 * pointer.sx + 0.009 * Math.sin(elapsed * 0.49));
       out.pos.set(
-        -2 + Math.sin(a) * dist * Math.cos(tilt),
-        1.5 + dist * Math.sin(tilt),
-        Math.cos(a) * dist * Math.cos(tilt),
+        -3.65 + Math.sin(a) * dist * Math.cos(tilt),
+        2.2 + dist * Math.sin(tilt),
+        -3.8 + Math.cos(a) * dist * Math.cos(tilt),
       );
       out.yaw = Math.PI + a;
       out.pitch = -tilt;
@@ -233,20 +243,20 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
     if (view !== "play") {
       const right = insets.right,
         bottom = insets.bottom;
-      const music = view === "music";
-      const pitch = music ? 0.21 : 0.31;
-      const a = 0.24 + (opts.reducedMotion ? 0 : pointer.sx * 0.094 + Math.sin(elapsed * 0.31) * 0.046);
-      const distance = 35;
-      const span = Math.max(16.3 / (aspect * (1 - right)), (music ? 14.6 : 11.5) / (1 - bottom));
-      const center = music ? 3.52 : 2.07;
+      const def = sets[view];
+      const pitch = def.el + (opts.reducedMotion ? 0 : 0.021 * pointer.sy);
+      const a = def.az + (opts.reducedMotion ? 0 : 0.032 * pointer.sx + 0.006 * Math.sin(elapsed * 0.4));
+      const span =
+        def.span *
+        Math.max(1 / (aspect * (1 - right)), (view === "volunteering" ? 1.03 : 0.93) / (1 - bottom));
       out.pos.set(
-        distance * Math.sin(a) * Math.cos(pitch),
-        center + distance * Math.sin(pitch),
-        -distance * Math.cos(a) * Math.cos(pitch),
+        48 * Math.sin(a) * Math.cos(pitch),
+        def.height + 48 * Math.sin(pitch),
+        48 * Math.cos(a) * Math.cos(pitch),
       );
       out.pitch = -pitch;
-      out.yaw = -a;
-      out.tan = span / (2 * distance);
+      out.yaw = Math.PI + a;
+      out.tan = span / 96;
       out.ox = right / 2;
       out.oy = bottom / 2 - 0.022;
       return;
@@ -343,7 +353,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
     view = v;
     areas.show(v);
     if (v === "play" && !seating) {
-      seating = grandstand();
+      seating = stadium.eastStand();
       stadium.group.add(seating);
     }
     drag = null;
@@ -376,7 +386,8 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const pickAt = (clientX: number, clientY: number) => {
-    const kind = view === "software" ? "monitor" : view === "volunteering" ? "photo" : null;
+    const kind =
+      view === "software" ? "monitor" : view === "volunteering" ? "photo" : view === "music" ? "stage" : null;
     if (!kind) return null;
     const r = canvas.getBoundingClientRect();
     ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
@@ -386,7 +397,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       false,
     );
     if (!hits.length) return null;
-    return hits[0].object.userData as { kind: "monitor" | "photo"; index: number };
+    return hits[0].object.userData as { kind: Pick; index: number };
   };
   let downAt: { x: number; y: number } | null = null;
   const onPointerMove = (e: PointerEvent) => {
@@ -459,26 +470,27 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
         const steps = Math.max(1, Math.ceil(dt * 60));
         for (let i = 0; i < steps; i++) game.update(dt / steps);
       }
-      stadium.update(opts.reducedMotion ? 0 : elapsed);
+      stadium.update(opts.reducedMotion ? 0 : elapsed, cache || opts.reducedMotion ? null : game.ball.p, dt);
     }
     contact.forEach((shadow, i) => {
       const a = i ? game.rival : game.player;
-      a.rig.root.scale.setScalar(view === "home" ? 1.35 : K.PLAYER_SCALE);
+      a.rig.root.scale.setScalar(view === "home" ? 1.11 : K.PLAYER_SCALE);
       if (cache) {
-        shadow.scale.set(3.1, 6, 1);
-        shadow.rotation.z = -0.67;
-        shadow.material.opacity = 0.32;
+        shadow.scale.set(1.06, 1.79, 1);
+        shadow.rotation.z = 1.025;
+        shadow.material.opacity = 0.62;
       }
       shadow.visible = !inside;
-      shadow.position.set(a.x + (cache ? 0.18 : 0), 0.024, a.z + (cache ? 0.21 : 0));
+      shadow.position.set(a.x + (cache ? 0.34 : 0), 0.024, a.z + (cache ? 0.21 : 0));
     });
-    ball.scale.setScalar(view === "home" ? 2.3 : 1.23);
+    ball.scale.setScalar(view === "home" ? 1.6 : 1.05);
 
     const b = game.ball;
     effects.group.visible = view === "play" && !opts.reducedMotion;
-    if (effects.group.visible) effects.update(dt, b);
+    if (effects.group.visible) effects.update(dt, b, camera);
     backdrop.visible = view === "play" && flight > 0.76;
     if (seating) seating.visible = backdrop.visible;
+    stadium.border.visible = !backdrop.visible;
     ball.position.copy(b.p);
     blob.position.set(b.p.x, 0.02, b.p.z);
     const hgt = Math.max(0, b.p.y - K.BALL_R);
@@ -540,7 +552,11 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       areas.dispose();
       rigs.player.dispose();
       rigs.rival.dispose();
-      contact.forEach((m) => m.material.dispose());
+      contact.forEach((m) => {
+        m.material.dispose();
+        m.geometry.dispose();
+      });
+      soft.dispose();
       ball.material.dispose();
       blob.material.dispose();
       marker.material.dispose();

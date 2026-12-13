@@ -203,14 +203,14 @@ export default function MatchHud({
             <span className="sb-name">
               <i /> CPU
             </span>
-            <span className="sb-games">7</span>
+            <span className="sb-games">{snap.games.rival}</span>
             <span className="sb-pts">{snap.labels.rival}</span>
           </div>
           <div className="sb-row">
             <span className="sb-name">
               <i className="on" /> You
             </span>
-            <span className="sb-games">8</span>
+            <span className="sb-games">{snap.games.player}</span>
             <span className="sb-pts">{snap.labels.player}</span>
           </div>
         </div>

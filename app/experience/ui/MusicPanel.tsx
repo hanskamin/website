@@ -11,28 +11,42 @@ export default function MusicPanel({ music }: { music: MusicPlayer }) {
   return (
     <>
       <p className="lede">
+        {music.unavailable && <span role="status">Player unavailable. </span>}
         <a href={`https://www.youtube.com/watch?v=${r.id}`} target="_blank" rel="noreferrer">
-          Listen on YouTube
+          Listen on YouTube{" "}
+          <svg
+            width="13"
+            height="13"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden="true"
+            style={{ display: "inline" }}
+          >
+            <path d="M3 13 13 3 M4 3H13V12" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
         </a>
       </p>
 
       <section className="now" aria-label="Now playing">
-        <div className="now-art">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            key={r.id}
-            src={`https://i.ytimg.com/vi/${r.id}/maxresdefault.jpg`}
-            alt={`Album art: ${r.title}`}
-            onError={(e) => {
-              const img = e.currentTarget;
-              if (img.dataset.fallback) {
-                img.hidden = true;
-              } else {
-                img.dataset.fallback = "1";
-                img.src = `https://i.ytimg.com/vi/${r.id}/hqdefault.jpg`;
-              }
-            }}
-          />
+        <div className={`record${music.playing ? " spinning" : ""}`}>
+          <div className="now-art">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              key={r.id}
+              src={`https://i.ytimg.com/vi/${r.id}/maxresdefault.jpg`}
+              alt=""
+              onLoad={(e) => e.currentTarget.classList.add("loaded")}
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (img.dataset.fallback) {
+                  img.hidden = true;
+                } else {
+                  img.dataset.fallback = "1";
+                  img.src = `https://i.ytimg.com/vi/${r.id}/hqdefault.jpg`;
+                }
+              }}
+            />
+          </div>
         </div>
         <div className="now-main">
           {music.playing && <p className="label">Now playing</p>}

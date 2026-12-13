@@ -12,12 +12,9 @@ export const NET_POST_X = 6.4;
 export const ARENA_X = 9.5;
 export const ARENA_Z = 17;
 
-// Half-width of the miniature rooms.
-export const GAP = 6.5;
-
 export const BALL_R = 0.075;
 export const GRAVITY = 9.81;
-export const PLAYER_SCALE = 1.12;
+export const PLAYER_SCALE = 1.015;
 
 export const COLORS = {
   purple: 0x4b2a6b,
