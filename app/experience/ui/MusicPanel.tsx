@@ -11,7 +11,9 @@ export default function MusicPanel({ music }: { music: MusicPlayer }) {
   return (
     <>
       <p className="lede">
-        Available on all streaming platforms.
+        <a href={`https://www.youtube.com/watch?v=${r.id}`} target="_blank" rel="noreferrer">
+          Listen on YouTube
+        </a>
       </p>
 
       <section className="now" aria-label="Now playing">
@@ -23,7 +25,9 @@ export default function MusicPanel({ music }: { music: MusicPlayer }) {
             alt={`Album art: ${r.title}`}
             onError={(e) => {
               const img = e.currentTarget;
-              if (!img.dataset.fallback) {
+              if (img.dataset.fallback) {
+                img.hidden = true;
+              } else {
                 img.dataset.fallback = "1";
                 img.src = `https://i.ytimg.com/vi/${r.id}/hqdefault.jpg`;
               }

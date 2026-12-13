@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import * as K from "./constants";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { Builder, canvasTexture, signTexture } from "./builder";
 
 /**
- * The three pavilions cut into the stands. Each one is built in a local frame:
+ * Three miniature rooms. Each one is built in a local frame:
  * +z points away from the court, y is up, and a viewer on the court sees +x on
  * the left.
  */
@@ -23,6 +24,7 @@ export type Areas = {
   group: THREE.Group;
   pickables: THREE.Object3D[];
   update: (dt: number, t: number) => void;
+  show: (view: K.ViewId) => void;
   setMusic: (s: MusicState) => void;
   setMonitor: (i: number) => void;
   setPhoto: (i: number) => void;
@@ -38,19 +40,63 @@ function shellBlock(
 ) {
   const group = new THREE.Group();
   const b = new Builder();
-  b.box(2 * G, o.yF, o.dB, K.COLORS.wall, 0, o.yF / 2, o.dB / 2);
-  b.box(2 * G - 0.02, 0.06, o.dB, o.floor, 0, o.yF + 0.03, o.dB / 2);
-  b.box(2 * G, o.yTop, K.SHELL_D - o.dB, o.back, 0, o.yTop / 2, o.dB + (K.SHELL_D - o.dB) / 2);
+  const { yF, dB, yTop } = o;
+  const gold = 0xe9bc65,
+    green = 0x134b39;
+  b.add(new RoundedBoxGeometry(13.44, 1.24, dB + 0.96, 3, 0.19), green, [0, yF - 0.61, dB / 2 + 0.13]);
+  b.box(13.46, 0.045, dB + 0.94, gold, 0, yF - 0.98, dB / 2 + 0.13);
+  b.box(13, 0.09, dB, o.floor, 0, yF + 0.012, dB / 2);
+  b.box(13, yTop - yF, 0.44, o.back, 0, (yTop + yF) / 2, dB + 0.22);
+  b.box(13.36, 0.22, 0.83, green, 0, yTop, dB + 0.18);
+  b.box(13.32, 0.06, 0.84, gold, 0, yTop - 0.124, dB + 0.18);
+  for (const side of [-1, 1]) {
+    const x = side * 6.45;
+    b.box(0.19, yTop - yF, 0.48, green, x, (yF + yTop) / 2, dB - 0.12);
+    for (let i = 0; i < 10; i++) {
+      b.box(0.12, yTop - yF, 0.076, 0x9a653b, side * (5.07 + i * 0.15), (yF + yTop) / 2, dB - 0.05);
+    }
+    // Ceramic planters and glossy fronds.
+    for (const z of sign === "MUSIC" ? [] : [1.4, 2.54]) {
+      const px = side * (z === 1.4 ? 5.89 : 5.45);
+      b.cyl(0.4, 0.29, 0.65, 0xcf7747, px, yF + 0.38, z);
+      b.cyl(0.43, 0.43, 0.1, 0xffb775, px, yF + 0.68, z);
+      b.cyl(0.38, 0.38, 0.04, 0x392919, px, yF + 0.73, z);
+      for (let j = 0; j < 14; j++) {
+        const a = j * 2.4,
+          r = 0.35 * (1 - j / 16);
+        b.add(
+          new THREE.SphereGeometry(1, 9, 7),
+          j % 2 ? 0x468834 : 0x81b744,
+          [px + r * Math.sin(a), yF + 1 + j * 0.04, z + r * Math.cos(a)],
+          [0.7 * Math.cos(a), 0, -0.7 * Math.sin(a)],
+          [0.125, 0.52, 0.15],
+        );
+      }
+    }
+    for (let j = 0; j < 5; j++) b.box(0.58, 0.047, 0.08, gold, side * 5.31, yF - 0.71 + j * 0.1, -0.36);
+  }
   group.add(b.build());
-  const tex = signTexture(sign);
-  disposables.push(tex);
-  const plate = new THREE.Mesh(
-    new THREE.PlaneGeometry(7.4, 1.15),
-    new THREE.MeshBasicMaterial({ map: tex }),
+  const tex = signTexture(sign, 1024, 128);
+  const shadow = canvasTexture(512, 512, (c) => {
+    c.shadowColor = "#122514af";
+    c.shadowBlur = 32;
+    c.shadowOffsetX = 600;
+    c.fillRect(-521, 90, 354, 332);
+  });
+  disposables.push(tex, shadow);
+  const shade = new THREE.Mesh(
+    new THREE.PlaneGeometry(19, 1.5 * dB),
+    new THREE.MeshBasicMaterial({ map: shadow, transparent: true, depthWrite: false }),
   );
-  plate.position.set(0, Math.max(0.75, o.yF - 0.85), -0.03);
+  shade.rotation.x = -Math.PI / 2;
+  shade.position.set(0, yF - 1.245, dB / 2);
+  group.add(shade);
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(6, 0.75), new THREE.MeshBasicMaterial({ map: tex }));
+  plate.position.set(0, yF - 0.53, -0.37);
   plate.rotation.y = Math.PI;
   group.add(plate);
+  group.position.set(0, -yF, -0.4 * dB);
+  group.scale.z = 0.8;
   return group;
 }
 
@@ -59,13 +105,7 @@ function shellBlock(
 function buildMusic(disposables: { dispose: () => void }[]) {
   const yF = 3.0;
   const dB = 8.6;
-  const group = shellBlock(
-    { yF, dB, yTop: 11.6, floor: 0x3a2a1f, back: 0x101012 },
-    "MUSIC",
-    disposables,
-  );
-  group.position.set(0, 0, -K.ARENA_Z);
-  group.rotation.y = Math.PI;
+  const group = shellBlock({ yF, dB, yTop: 11.6, floor: 0x3a2a1f, back: 0x101012 }, "MUSIC", disposables);
 
   const b = new Builder();
   const black = 0x141416;
@@ -91,7 +131,11 @@ function buildMusic(disposables: { dispose: () => void }[]) {
   b.cyl(0.17, 0.17, 0.2, 0xb0282e, -0.22, yF + 1.22, 5.5, [0.3, 0, 0], 14);
   b.cyl(0.19, 0.19, 0.22, 0xb0282e, 0.25, yF + 1.22, 5.5, [0.3, 0, 0], 14);
   b.cyl(0.25, 0.25, 0.4, 0xb0282e, 0.75, yF + 0.75, 5.9, undefined, 14);
-  for (const [x, y, r] of [[-1.05, 1.55, 0.28], [1.05, 1.65, 0.32], [-0.75, 1.2, 0.2]]) {
+  for (const [x, y, r] of [
+    [-1.05, 1.55, 0.28],
+    [1.05, 1.65, 0.32],
+    [-0.75, 1.2, 0.2],
+  ]) {
     b.cyl(0.015, 0.015, y, 0x9a9da3, x, yF + 0.3 + y / 2, 5.9);
     b.cyl(r, r, 0.015, 0xd8b25a, x, yF + 0.32 + y, 5.9, [0.15, 0, 0.1], 16);
   }
@@ -102,7 +146,14 @@ function buildMusic(disposables: { dispose: () => void }[]) {
   b.box(1.45, 0.1, 0.42, 0x1b1b1f, 2.9, yF + 1.0, 3.6);
   b.box(1.35, 0.02, 0.2, 0xf2efe6, 2.9, yF + 1.06, 3.52);
   // Guitar on a stand, with its amp.
-  b.box(0.36, 0.48, 0.08, 0xc7722c, -2.9, yF + 0.5, 3.9, [0.2, 0, 0]);
+  for (let i = 0; i < 16; i++)
+    if (i % 7 !== 2 && i % 7 !== 6) b.box(0.031, 0.035, 0.13, 0x191818, 2.28 + i * 0.081, yF + 1.085, 3.57);
+  b.sphere(0.244, 0xe79239, -2.9, yF + 0.39, 3.9, [1, 1, 0.36]);
+  b.sphere(0.187, 0xe79239, -2.9, yF + 0.67, 3.95, [1, 1, 0.4]);
+  b.sphere(0.085, 0x39170e, -2.9, yF + 0.57, 3.85, [1, 1, 0.2]);
+  b.box(0.13, 0.21, 0.09, 0xd98131, -2.9, yF + 1.49, 4.1, [0.2, 0, 0]);
+  for (const side of [-1, 1])
+    b.cyl(0.017, 0.017, 0.39, 0x141414, -2.9 + side * 0.116, yF + 0.23, 4, [0, 0, side * 0.4]);
   b.box(0.07, 0.75, 0.04, 0x3a2516, -2.9, yF + 1.08, 4.02, [0.2, 0, 0]);
   b.box(0.8, 0.7, 0.4, 0x1b1b1f, -3.2, yF + 0.38, 5.0);
   b.box(0.7, 0.45, 0.02, 0x6b5b3e, -3.2, yF + 0.36, 4.79);
@@ -112,7 +163,7 @@ function buildMusic(disposables: { dispose: () => void }[]) {
   b.sphere(0.06, 0x2b2b2f, 0, yF + 1.56, 2.26);
   group.add(b.build());
 
-  const stageLamp = new THREE.PointLight(0xffe0b0, 55, 24, 1.5);
+  const stageLamp = new THREE.PointLight(0xffceab, 29, 24, 1.5);
   stageLamp.position.set(0, yF + 6.2, 2.4);
   group.add(stageLamp);
 
@@ -164,7 +215,8 @@ function buildMusic(disposables: { dispose: () => void }[]) {
         ctx.font = `700 ${size}px Georgia, "Times New Roman", serif`;
         size -= 4;
       } while (ctx.measureText(state.title).width > w - 88 && size > 28);
-      ctx.fillText(state.title, 44, h - 46);
+      ctx.textAlign = "center";
+      ctx.fillText(state.title, w / 2, h - 52, w * 0.7);
     }
     screenTex.needsUpdate = true;
   };
@@ -178,10 +230,7 @@ function buildMusic(disposables: { dispose: () => void }[]) {
   const lampGeo = new THREE.SphereGeometry(0.16, 10, 8);
   for (let i = 0; i < 8; i++) {
     const x = -4.55 + i * 1.3;
-    const lamp = new THREE.Mesh(
-      lampGeo,
-      new THREE.MeshBasicMaterial({ color: 0x33343a }),
-    );
+    const lamp = new THREE.Mesh(lampGeo, new THREE.MeshBasicMaterial({ color: 0x33343a }));
     lamp.position.set(x, yF + 7.62, 1.0);
     group.add(lamp);
     lamps.push(lamp);
@@ -237,16 +286,11 @@ function buildMusic(disposables: { dispose: () => void }[]) {
 
   const update = (dt: number, t: number) => {
     const playing = !!state?.playing;
-    energy += ((playing ? 1 : 0) - energy) * Math.min(1, dt * 3);
+    energy += ((playing ? 1 : 0.52) - energy) * Math.min(1, dt * 3);
     const beat = Math.pow(Math.max(0, Math.sin(t * 6.6)), 6);
     for (let i = 0; i < BARS; i++) {
       const target = playing
-        ? 0.15 +
-          0.85 *
-            Math.abs(
-              Math.sin(t * (2.1 + (i % 5) * 0.9) + i * 1.7) *
-                Math.sin(t * 1.3 + i * 0.37),
-            )
+        ? 0.15 + 0.85 * Math.abs(Math.sin(t * (2.1 + (i % 5) * 0.9) + i * 1.7) * Math.sin(t * 1.3 + i * 0.37))
         : 0.06;
       eqLevels[i] += (target - eqLevels[i]) * Math.min(1, dt * 14);
       const hgt = eqLevels[i] * 1.5;
@@ -292,6 +336,10 @@ function buildMusic(disposables: { dispose: () => void }[]) {
           drawScreen();
         }
       };
+      img.onerror = () => {
+        img.onerror = null;
+        img.src = "/_next/image?url=%2Fstatic%2Fimages%2Fconcert2.jpeg&w=1200&q=75";
+      };
       img.src = `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
     }
     drawScreen();
@@ -310,73 +358,59 @@ function buildSoftware(
 ) {
   const yF = 3.6;
   const dB = 7.5;
-  const H = 3.8;
+  const H = 5.2;
   const group = shellBlock(
     { yF, dB, yTop: yF + H + 0.3, floor: 0x4a4f4a, back: 0x26332c },
     "SOFTWARE",
     disposables,
   );
-  group.position.set(-K.ARENA_X, 0, 0);
-  group.rotation.y = -Math.PI / 2;
 
   const b = new Builder();
-  // Roof slab, side walls, window mullions.
-  b.box(2 * G, 0.3, dB + 0.4, K.COLORS.wall, 0, yF + H + 0.15, dB / 2 - 0.2);
-  b.box(2 * G, 0.5, 0.25, K.COLORS.wall, 0, yF + H - 0.25, -0.05);
-  for (const s of [-1, 1]) {
-    b.box(0.2, H, dB, 0x1d2a24, s * (G - 0.1), yF + H / 2, dB / 2);
-  }
-  for (const x of [-5.2, -2.6, 2.6, 5.2]) {
-    b.box(0.08, H - 0.5, 0.08, 0x0e2019, x, yF + (H - 0.5) / 2, 0.05);
-  }
-  b.box(2 * G, 0.5, 0.2, K.COLORS.wall, 0, yF + 0.25, 0.05);
+  // Solid walnut worktop.
   // Desk, keyboards, chairs.
-  b.box(8.4, 0.08, 1.1, 0x6b4a2e, 0, yF + 0.75, 4.4);
+  b.box(8.4, 0.13, 1.1, 0xc0824d, 0, yF + 0.75, 4.4);
   for (const x of [-4.0, 0, 4.0]) b.box(0.1, 0.75, 1.0, 0x3b2a1c, x, yF + 0.375, 4.4);
   for (const x of [-2.6, -0.9, 0.9, 2.6]) {
-    b.box(0.62, 0.05, 0.24, 0xd9d2bd, x, yF + 0.82, 4.2, [0.12, 0, 0]);
-    b.cyl(0.05, 0.045, 0.1, 0xf2efe6, x + 0.5, yF + 0.84, 4.5);
+    b.box(1.01, 0.08, 0.43, 0xd9d2bd, x, yF + 0.82, 4.2, [0.12, 0, 0]);
+    b.cyl(0.096, 0.085, 0.22, 0xf2efe6, x + 0.62, yF + 0.93, 4.5);
   }
   for (const x of [-1.8, 1.8]) {
     b.cyl(0.26, 0.26, 0.08, 0x4b2a6b, x, yF + 0.5, 3.2, undefined, 14);
     b.cyl(0.04, 0.04, 0.5, 0x55585e, x, yF + 0.25, 3.2);
     b.box(0.5, 0.42, 0.06, 0x4b2a6b, x, yF + 0.78, 2.95);
   }
+  for (const x of [-1.8, 1.8]) {
+    b.cyl(0.29, 0.34, 0.055, 0x191d1e, x, yF + 0.09, 3.2);
+    b.box(0.56, 0.07, 0.54, 0x9866a3, x, yF + 0.53, 3.2);
+  }
+  for (const x of [-2.6, -0.9, 0.9, 2.6]) {
+    for (let i = 0; i < 10; i++)
+      for (let j = 0; j < 3; j++)
+        b.box(0.079, 0.017, 0.082, 0x766345, x - 0.42 + i * 0.092, yF + 0.87, 4.04 + j * 0.114);
+  }
   // Monitor casings: three over two.
   const slots: [number, number][] = [
-    [1.75, 2.6],
-    [0, 2.6],
-    [-1.75, 2.6],
-    [0.875, 1.32],
-    [-0.875, 1.32],
+    [2.46, 3.55],
+    [0, 3.55],
+    [-2.46, 3.55],
+    [1.23, 1.8],
+    [-1.23, 1.8],
   ];
   slots.forEach(([x, y]) => {
-    b.box(1.6, 1.2, 0.7, 0xcfc8b4, x, yF + y, dB - 0.38);
-    b.box(1.44, 1.04, 0.04, 0x15171a, x, yF + y, dB - 0.745);
+    b.add(new RoundedBoxGeometry(2.27, 1.65, 0.7, 3, 0.12), 0xe3d5b5, [x, yF + y, dB - 0.38]);
+    b.box(2.01, 1.46, 0.04, 0x15171a, x, yF + y, dB - 0.745);
   });
   // Mainframe cabinets.
   for (const s of [-1, 1]) {
-    b.box(1.5, 2.7, 0.8, 0x8a9199, s * 4.9, yF + 1.35, dB - 0.42);
+    b.box(1.5, 2.7, 0.8, 0xa09f8e, s * 4.9, yF + 1.35, dB - 0.42);
+    for (let i = 0; i < 6; i++) b.box(1.21, 0.034, 0.02, 0x262927, s * 4.9, yF + 0.1 + i * 0.08, dB - 0.83);
     b.box(1.3, 0.9, 0.02, 0x15171a, s * 4.9, yF + 2.05, dB - 0.83);
     b.box(1.3, 0.5, 0.02, 0x15171a, s * 4.9, yF + 0.9, dB - 0.83);
   }
   const shellMesh = b.build();
   group.add(shellMesh);
 
-  const glass = new THREE.Mesh(
-    new THREE.PlaneGeometry(2 * G, H - 1.0),
-    new THREE.MeshBasicMaterial({
-      color: 0xbfe3ff,
-      transparent: true,
-      opacity: 0.07,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    }),
-  );
-  glass.position.set(0, yF + 0.5 + (H - 1.0) / 2, 0.05);
-  group.add(glass);
-
-  const lamp = new THREE.PointLight(0xffe2b8, 26, 16, 1.6);
+  const lamp = new THREE.PointLight(0xffe2b8, 17, 16, 1.6);
   lamp.position.set(0, yF + H - 0.5, 3.4);
   group.add(lamp);
 
@@ -392,7 +426,7 @@ function buildSoftware(
     tex.anisotropy = 4;
     disposables.push(tex);
     const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.36, 0.98),
+      new THREE.PlaneGeometry(1.92, 1.38),
       new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }),
     );
     const [x, y] = slots[i];
@@ -463,7 +497,7 @@ function buildSoftware(
     new THREE.PlaneGeometry(7.6, 0.34),
     new THREE.MeshBasicMaterial({ map: tickerTex, toneMapped: false }),
   );
-  ticker.position.set(0, yF + 3.45, dB - 0.03);
+  ticker.position.set(0, yF + 4.66, dB - 0.03);
   ticker.rotation.y = Math.PI;
   group.add(ticker);
 
@@ -476,8 +510,9 @@ function buildSoftware(
   blinkTex.colorSpace = THREE.SRGBColorSpace;
   blinkTex.magFilter = THREE.NearestFilter;
   disposables.push(blinkTex);
+  const coneHole = new THREE.MeshBasicMaterial({ color: 0x242525 });
   const reels: THREE.Mesh[] = [];
-  const reelGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.04, 6);
+  const reelGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.04, 28);
   reelGeo.rotateX(Math.PI / 2);
   const reelMat = new THREE.MeshLambertMaterial({ color: 0xcfc8b4, flatShading: true });
   for (const s of [-1, 1]) {
@@ -490,6 +525,12 @@ function buildSoftware(
     group.add(blink);
     for (const dx of [-0.32, 0.32]) {
       const reel = new THREE.Mesh(reelGeo, reelMat);
+      for (let j = 0; j < 5; j++) {
+        const hole = new THREE.Mesh(new THREE.CircleGeometry(0.055, 10), coneHole);
+        hole.position.set(0.17 * Math.sin(j * 1.257), 0.17 * Math.cos(j * 1.257), -0.024);
+        hole.rotation.y = Math.PI;
+        reel.add(hole);
+      }
       reel.position.set(s * 4.9 + dx, yF + 2.05, dB - 0.86);
       group.add(reel);
       reels.push(reel);
@@ -594,7 +635,6 @@ function buildVolunteering(
     "VOLUNTEERING",
     disposables,
   );
-  group.position.set(0, 0, K.ARENA_Z);
 
   const b = new Builder();
   // Carpet, wainscot, valance, side walls.
@@ -637,7 +677,7 @@ function buildVolunteering(
   plate.rotation.y = Math.PI;
   group.add(plate);
 
-  const lamp = new THREE.PointLight(0xfff0d8, 40, 18, 1.5);
+  const lamp = new THREE.PointLight(0xfff0d8, 14, 18, 1.5);
   lamp.position.set(0, yF + 4.2, 3.6);
   group.add(lamp);
 
@@ -648,10 +688,7 @@ function buildVolunteering(
     geo.translate(0.4, 0, 0);
     const tex = flagTexture(i);
     disposables.push(tex);
-    const flag = new THREE.Mesh(
-      geo,
-      new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }),
-    );
+    const flag = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }));
     flag.position.set(x, yF + 3.78, dB - 0.55);
     // Fly toward the middle of the wall on both sides.
     flag.rotation.y = x > 0 ? Math.PI : 0;
@@ -758,25 +795,47 @@ export function buildAreas(input: {
   const disposables: { dispose: () => void }[] = [];
   const pickables: THREE.Object3D[] = [];
   const group = new THREE.Group();
-  const music = buildMusic(disposables);
-  const software = buildSoftware(input.monitors, input.stack, disposables, pickables);
-  const vol = buildVolunteering(input.photos, disposables, pickables);
-  group.add(music.group, software.group, vol.group);
+  // Defer the room textures (especially the photographs) until first visit.
+  let music: ReturnType<typeof buildMusic> | undefined;
+  let software: ReturnType<typeof buildSoftware> | undefined;
+  let vol: ReturnType<typeof buildVolunteering> | undefined;
+  const light = new THREE.DirectionalLight(0xffe8ca, 1.18);
+  light.position.set(-7, 12, -14);
+  group.add(light);
+  group.visible = false;
 
   return {
     group,
     pickables,
-    update: (dt, t) => {
-      music.update(dt, t);
-      software.update(dt, t);
-      vol.update(dt, t);
+    show(view) {
+      if (view === "music" && !music) {
+        music = buildMusic(disposables);
+        group.add(music.group);
+      }
+      if (view === "software" && !software) {
+        software = buildSoftware(input.monitors, input.stack, disposables, pickables);
+        group.add(software.group);
+      }
+      if (view === "volunteering" && !vol) {
+        vol = buildVolunteering(input.photos, disposables, pickables);
+        group.add(vol.group);
+      }
+      group.visible = view !== "home" && view !== "play";
+      if (music) music.group.visible = view === "music";
+      if (software) software.group.visible = view === "software";
+      if (vol) vol.group.visible = view === "volunteering";
     },
-    setMusic: music.setMusic,
-    setMonitor: software.setMonitor,
-    setPhoto: vol.setPhoto,
+    update: (dt, t) => {
+      if (music?.group.visible) music.update(dt, t);
+      if (software?.group.visible) software.update(dt, t);
+      if (vol?.group.visible) vol.update(dt, t);
+    },
+    setMusic: (s) => music?.setMusic(s),
+    setMonitor: (i) => software?.setMonitor(i),
+    setPhoto: (i) => vol?.setPhoto(i),
     setHover: (kind, index) => {
-      software.setHover(kind === "monitor" ? index : -1);
-      vol.setHover(kind === "photo" ? index : -1);
+      software?.setHover(kind === "monitor" ? index : -1);
+      vol?.setHover(kind === "photo" ? index : -1);
     },
     dispose: () => {
       disposables.forEach((d) => d.dispose());

@@ -18,6 +18,8 @@ export default function MatchHud({
   call: Call | null;
   failed: boolean;
 }) {
+  const [paused, setPaused] = useState(false);
+  const timing = useRef<HTMLDivElement>(null);
   const [touch, setTouch] = useState(false);
   const [knob, setKnob] = useState<{ ox: number; oy: number; dx: number; dy: number } | null>(null);
   const stick = useRef<{ id: number; ox: number; oy: number } | null>(null);
@@ -25,7 +27,44 @@ export default function MatchHud({
 
   const inMatch = snap?.mode === "match";
   const phase = inMatch ? snap.phase : "idle";
-  const live = inMatch && phase !== "idle" && phase !== "over";
+  const started = inMatch && phase !== "idle" && phase !== "over";
+  const live = started && !paused;
+  const pause = useCallback(
+    (value: boolean) => {
+      if (!world) return;
+      world.game.paused = value;
+      world.sfx.setAmbience(!value);
+      stick.current = null;
+      setKnob(null);
+      setPaused(value);
+    },
+    [world],
+  );
+
+  useEffect(() => {
+    if (!started) return;
+    const blur = () => pause(true);
+    const key = (e: KeyboardEvent) => {
+      if (e.code === "KeyP" && !e.repeat) pause(!paused);
+    };
+    window.addEventListener("blur", blur);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("keydown", key);
+    };
+  }, [started, paused, pause]);
+
+  useEffect(() => {
+    if (!live || phase !== "toss" || !world) return;
+    let frame = 0;
+    const tick = () => {
+      if (timing.current) timing.current.style.left = world.game.serveTiming * 100 + "%";
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [phase, world, live]);
 
   useEffect(() => {
     setTouch(window.matchMedia("(pointer: coarse)").matches);
@@ -37,9 +76,14 @@ export default function MatchHud({
   useEffect(() => {
     if (!world || !live) return;
     const k = keys.current;
-    const push = () =>
-      world.game.setInput((k.r ? 1 : 0) - (k.l ? 1 : 0), (k.u ? 1 : 0) - (k.d ? 1 : 0));
+    const push = () => world.game.setInput((k.r ? 1 : 0) - (k.l ? 1 : 0), (k.u ? 1 : 0) - (k.d ? 1 : 0));
     const set = (e: KeyboardEvent, down: boolean) => {
+      if (
+        down &&
+        (e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement) &&
+        (e.code === "Space" || e.code === "Enter")
+      )
+        return;
       switch (e.code) {
         case "KeyA":
         case "ArrowLeft":
@@ -129,12 +173,12 @@ export default function MatchHud({
     phase === "serve"
       ? `${act} to toss the ball.${snap?.serveNo === 2 ? " Second serve." : ""}`
       : phase === "toss"
-        ? `${act} again at the top of the toss. Hold left or right to aim.`
+        ? `${act} in the green zone. Hold left or right to aim.`
         : phase === "rally"
           ? "Run to the yellow ring. Swing as the ball arrives. Hold a direction to aim."
           : "";
 
-  const won = snap?.winner === "nadal";
+  const won = snap?.winner === "player";
 
   return (
     <div className="match">
@@ -157,23 +201,59 @@ export default function MatchHud({
           </div>
           <div className="sb-row">
             <span className="sb-name">
-              <i /> Federer
+              <i /> CPU
             </span>
             <span className="sb-games">7</span>
-            <span className="sb-pts">{snap.labels.federer}</span>
+            <span className="sb-pts">{snap.labels.rival}</span>
           </div>
           <div className="sb-row">
             <span className="sb-name">
-              <i className="on" /> Nadal
+              <i className="on" /> You
             </span>
             <span className="sb-games">8</span>
-            <span className="sb-pts">{snap.labels.nadal}</span>
+            <span className="sb-pts">{snap.labels.player}</span>
           </div>
         </div>
       )}
 
+      {live && (
+        <button
+          className="pause"
+          aria-label="Pause match"
+          title="Pause match (P)"
+          onClick={() => pause(true)}
+        >
+          <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor">
+            <rect x="4" y="2" width="3.5" height="14" rx="1" />
+            <rect x="10.5" y="2" width="3.5" height="14" rx="1" />
+          </svg>
+        </button>
+      )}
+      {paused && (
+        <div className="card" role="dialog" aria-label="Match paused">
+          <h1>Match paused</h1>
+          <div className="card-actions">
+            <button className="btn btn-primary" onClick={() => pause(false)}>
+              Resume
+            </button>
+            <Link href="/" className="btn">
+              Leave match
+            </Link>
+          </div>
+        </div>
+      )}
+      {live && phase === "toss" && (
+        <div className="serve-meter" aria-label="Serve timing">
+          <div ref={timing} />
+        </div>
+      )}
       {live && call && (
-        <div className={`call call-${call.tone}`} role="status" aria-live="assertive" key={call.title + call.sub}>
+        <div
+          className={`call call-${call.tone}`}
+          role="status"
+          aria-live="assertive"
+          key={call.title + call.sub}
+        >
           <strong>{call.title}</strong>
           <span>{call.sub}</span>
         </div>
@@ -194,7 +274,7 @@ export default function MatchHud({
             </div>
           )}
           <div className="swing-pad" aria-hidden="true">
-            Swing
+            {phase === "serve" ? "Toss" : phase === "toss" ? "Serve" : "Swing"}
           </div>
         </>
       )}
@@ -209,17 +289,16 @@ export default function MatchHud({
           ) : (
             <>
               <p className="prose">
-                Fifth set. Nadal leads 8 games to 7. You are Nadal, and it is your serve.
-                Win this one game to win the title.
+                You lead 8–7 in the fifth set. It’s your serve. Win this one game to win the title.
               </p>
               <ul className="controls">
                 <li>
                   <b>Move</b>
-                  {touch ? "Left thumb: drag anywhere" : "W A S D or arrow keys"}
+                  {touch ? "Drag on the left" : "W A S D or arrow keys"}
                 </li>
                 <li>
                   <b>Serve</b>
-                  {touch ? "Tap right: toss. Tap again: hit" : "Space: toss. Space again: hit"}
+                  {touch ? "Tap right to toss, then again to hit" : "Press Space to toss, then again to hit"}
                 </li>
                 <li>
                   <b>Swing</b>
@@ -246,11 +325,11 @@ export default function MatchHud({
       {phase === "over" && (
         <div className="card card-result" role="dialog" aria-label="Result">
           <p className="kicker">{won ? "6–4, 6–4, 6–7, 6–7, 9–7" : "Eight games all"}</p>
-          <h1>{won ? "Game, set and match, Nadal" : "Game, Federer"}</h1>
+          <h1>{won ? "Game, set and match!" : "Game, CPU"}</h1>
           <p className="prose">
             {won
-              ? "The same result as July 6th, 2008. Nadal wins his first Wimbledon title."
-              : "Federer broke your serve on Centre Court. The fifth set goes on."}
+              ? "You held serve to take the title at Centre Court."
+              : "Your opponent broke your serve on Centre Court. The fifth set goes on."}
           </p>
           <div className="card-actions">
             <button type="button" className="btn btn-primary" onClick={start}>

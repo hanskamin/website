@@ -1,15 +1,18 @@
 import type { Metadata, Viewport } from "next";
-import { Playfair_Display } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
 import clsx from "clsx";
 import Experience from "./experience/Experience";
 
-const display = Playfair_Display({
-  variable: "--font-display",
-  subsets: ["latin"],
-  weight: ["500", "700", "900"],
-  display: "swap",
+const display = localFont({ variable: "--font-display", src: "./fonts/serif.woff2" });
+const sans = localFont({
+  variable: "--font-sans",
+  src: [
+    { path: "./fonts/sans-400.woff2", weight: "400" },
+    { path: "./fonts/sans-500.woff2", weight: "500" },
+    { path: "./fonts/sans-600.woff2", weight: "600" },
+    { path: "./fonts/sans-700.woff2", weight: "700" },
+  ],
 });
 
 // TX-02 (Berkeley Graphics) -- self-hosted. No oblique cuts loaded.
@@ -24,15 +27,14 @@ const tx02 = localFont({
 
 export const metadata: Metadata = {
   title: { default: "Hans Kamin", template: "%s · Hans Kamin" },
-  description:
-    "Hans Kamin -- musician, tennis player, software engineer. Live from Centre Court.",
+  description: "Hans Kamin -- musician, tennis player, software engineer. Live from Centre Court.",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0c2a1f",
+  themeColor: "#f7f5eb",
 };
 
 export default function RootLayout({
@@ -41,7 +43,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={clsx(display.variable, tx02.variable)}>
+    <html lang="en" className={clsx(display.variable, sans.variable, tx02.variable)}>
       <body>
         <Experience />
         {children}
