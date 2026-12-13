@@ -1,4 +1,6 @@
+import Image from "next/image";
 import Link from "next/link";
+import profile from "@/public/static/images/profile.jpeg";
 import { CONTACT_LINKS } from "../content";
 
 const channels = [
@@ -31,32 +33,9 @@ function Arrow({ diagonal = false }: { diagonal?: boolean }) {
 
 export function Crest() {
   return (
-    <svg className="crest" aria-label="HK" role="img" viewBox="0 0 86 66">
-      <text x="41.5" y="43" textAnchor="middle">
-        HK
-      </text>
-      {[1, -1].map((side) => (
-        <g key={side} transform={side === 1 ? "" : "translate(86) scale(-1 1)"}>
-          <path d="M46 62Q2 55 14 17" fill="none" stroke="currentColor" strokeWidth="1.2" />
-          {[
-            [13, 22, 21],
-            [11, 29, -17],
-            [12, 37, -35],
-            [16, 45, -47],
-            [22, 51, -60],
-            [30, 56, -72],
-            [39, 59, -77],
-          ].map(([x, y, a], i) => (
-            <g key={i} transform={`translate(${x} ${y}) rotate(${a})`}>
-              <path d="M0 0Q-5-4 0-12Q4-5 0 0" />
-              {i > 0 && <path d="M0 0Q1-6 9-8Q7-2 0 0" />}
-            </g>
-          ))}
-        </g>
-      ))}
-      <circle cx="43" cy="8" r="5.5" />
-      <path fill="none" stroke="var(--paper)" strokeWidth="1.1" d="M37 8q6 0 6-6m0 12q0-6 6-6" />
-    </svg>
+    <div className="crest">
+      <Image src={profile} alt="Hans Kamin" placeholder="blur" sizes="100px" priority />
+    </div>
   );
 }
 
