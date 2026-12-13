@@ -28,7 +28,7 @@ export default function SoftwarePanel({
   return (
     <>
       <p className="lede">
-        Fullstack engineer at Reflex in Austin, TX. I work with React, React Native, Node, and Python.
+        I&apos;m a fullstack engineer at Reflex in Austin. I mainly use React, React Native, Node, and Python.
       </p>
 
       <section aria-label="Career">
