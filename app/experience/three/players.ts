@@ -1,496 +1,411 @@
 import * as THREE from "three";
-import { PLAYER_SCALE } from "./constants";
-import { canvasTexture } from "./builder";
+import { athlete } from "./athlete";
 
-/**
- * Stylised low-poly players with a small joint rig. The model faces +z in its
- * own frame. Poses are authored for a right-hander (racket arm on -x) and
- * mirrored for a left-hander.
- */
+export type AnimName = "toss" | "serveHit" | "fh" | "bh";
+const { clamp, smoothstep, lerp, damp } = THREE.MathUtils;
+const down = new THREE.Vector3(0, -1, 0),
+  up = new THREE.Vector3(0, 1, 0);
+const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const pi = Math.PI;
 
-type Pose = {
-  lean: number;
-  twist: number;
-  rSx: number;
-  rSy: number;
-  rSz: number;
-  rEl: number;
-  rWr: number;
-  oSx: number;
-  oSy: number;
-  oSz: number;
-  oEl: number;
-  rTh: number;
-  rKn: number;
-  oTh: number;
-  oKn: number;
-  jump: number;
-};
+// A two-segment limb with a preferred elbow/knee direction. Project that
+// direction onto the circle of possible joints for the requested endpoint.
+function solve(
+  upper: THREE.Mesh,
+  lower: THREE.Mesh,
+  start: THREE.Vector3,
+  end: THREE.Vector3,
+  pole: THREE.Vector3,
+  a: number,
+  b: number,
+) {
+  const axis = end.clone().sub(start);
+  const length = clamp(axis.length(), Math.abs(a - b) + 0.001, a + b - 0.0002);
+  axis.normalize();
+  const along = (a * a + length * length - b * b) / (2 * length);
+  const offset = Math.sqrt(Math.max(0, a * a - along * along));
+  const joint = pole
+    .addScaledVector(axis, -pole.dot(axis))
+    .normalize()
+    .multiplyScalar(offset)
+    .addScaledVector(axis, along)
+    .add(start);
+  end.copy(start).addScaledVector(axis, length);
+  upper.position.copy(start);
+  upper.quaternion.setFromUnitVectors(down, axis.subVectors(joint, start).normalize());
+  lower.position.copy(joint);
+  lower.quaternion.setFromUnitVectors(down, axis.subVectors(end, joint).normalize());
+}
 
-const KEYS = [
-  "lean", "twist", "rSx", "rSy", "rSz", "rEl", "rWr", "oSx", "oSy", "oSz",
-  "oEl", "rTh", "rKn", "oTh", "oKn", "jump",
-] as const;
-
-const READY: Pose = {
-  lean: 0.26, twist: 0,
-  rSx: -0.55, rSy: 0, rSz: -0.1, rEl: -1.2, rWr: -0.55,
-  oSx: -0.6, oSy: 0, oSz: -0.22, oEl: -1.3,
-  rTh: -0.42, rKn: 0.8, oTh: -0.42, oKn: 0.8, jump: 0,
-};
-
-const P = (p: Partial<Pose>): Pose => ({ ...READY, ...p });
-
-type Track = { keys: [number, Pose][]; contact: number; hold?: boolean };
-
-const TRACKS = {
-  fh: {
-    contact: 0.3,
-    keys: [
-      [0, P({ twist: -0.45, rSx: -0.2, rSy: -0.8, rSz: -1.0, rEl: -0.5, rWr: -0.3, oSx: -0.9, oSz: -0.1, oEl: -0.4 })],
-      [0.17, P({ twist: -0.95, rSx: -0.1, rSy: -1.55, rSz: -1.1, rEl: -0.7, rWr: -0.5, oSx: -1.1, oSz: -0.3, oEl: -0.3, rTh: -0.3, oTh: -0.6 })],
-      [0.3, P({ twist: 0.15, rSx: -0.1, rSy: 0.5, rSz: -1.25, rEl: -0.2, rWr: 0, oSx: -0.5, oSz: 0.3, oEl: -0.9, lean: 0.3 })],
-      [0.45, P({ twist: 0.8, rSx: -0.3, rSy: 1.9, rSz: -1.5, rEl: -1.1, rWr: -0.3, oSx: -0.3, oSz: 0.4, oEl: -1.0, lean: 0.2 })],
-      [0.64, P({ twist: 0.3, rSx: -0.5, rSy: 0.9, rSz: -0.7, rEl: -1.2, rWr: -0.4 })],
-    ],
-  },
-  bh: {
-    contact: 0.3,
-    keys: [
-      [0, P({ twist: 0.6, rSx: -0.7, rSz: 0.6, rEl: -0.9, oSx: -0.7, oSz: -0.3, oEl: -1.0 })],
-      [0.17, P({ twist: 1.3, rSx: -0.8, rSz: 0.9, rEl: -1.0, rWr: -0.4, oSx: -0.8, oSz: -0.5, oEl: -1.1, rTh: -0.6, oTh: -0.3 })],
-      [0.3, P({ twist: 0.55, rSx: -1.1, rSz: 0.35, rEl: -0.15, rWr: 0, oSx: -0.95, oSz: -0.3, oEl: -0.5, lean: 0.3 })],
-      [0.46, P({ twist: -0.35, rSx: -1.5, rSz: -0.9, rEl: -0.1, rWr: -0.2, oSx: -0.3, oSz: 0.5, oEl: -0.3, lean: 0.18 })],
-      [0.64, P({ twist: -0.1, rSx: -0.9, rSz: -0.4, rEl: -0.8 })],
-    ],
-  },
-  toss: {
-    contact: 0.3,
-    hold: true,
-    keys: [
-      [0, P({ lean: 0.05, twist: -0.3, rSx: -0.3, rEl: -0.6, rWr: -0.2, oSx: -0.7, oSz: 0, oEl: -0.3, rTh: -0.08, rKn: 0.16, oTh: -0.08, oKn: 0.16 })],
-      [0.36, P({ lean: -0.05, twist: -0.7, rSx: 0.3, rSz: -0.9, rEl: -1.2, rWr: -0.2, oSx: -2.9, oSz: 0, oEl: 0, rTh: -0.3, rKn: 0.6, oTh: -0.3, oKn: 0.6 })],
-      [0.62, P({ lean: -0.14, twist: -0.9, rSx: -0.2, rSz: -1.6, rEl: -2.0, rWr: -0.2, oSx: -2.7, oSz: 0, oEl: 0, rTh: -0.45, rKn: 0.9, oTh: -0.45, oKn: 0.9 })],
-    ],
-  },
-  serveHit: {
-    contact: 0.14,
-    keys: [
-      [0, P({ lean: -0.14, twist: -0.9, rSx: -0.2, rSz: -1.6, rEl: -2.0, rWr: -0.2, oSx: -2.7, oSz: 0, oEl: 0, rTh: -0.45, rKn: 0.9, oTh: -0.45, oKn: 0.9 })],
-      [0.14, P({ lean: 0.25, twist: 0.2, rSx: -2.95, rSz: -0.12, rEl: 0, rWr: 0, oSx: -0.6, oSz: -0.2, oEl: -1.2, rTh: 0, rKn: 0.05, oTh: 0.1, oKn: 0.2, jump: 0.24 })],
-      [0.32, P({ lean: 0.55, twist: 0.7, rSx: -0.9, rSz: 0.6, rEl: -0.3, rWr: -0.2, oSx: -0.3, oEl: -1.0, rTh: -0.5, rKn: 0.6, oTh: 0.2, oKn: 0.5, jump: 0.05 })],
-      [0.62, P({})],
-    ],
-  },
-} satisfies Record<string, Track>;
-
-export type AnimName = keyof typeof TRACKS;
-
-function sample(track: Track, t: number, out: Pose) {
-  const keys = track.keys;
-  if (t <= keys[0][0]) return Object.assign(out, keys[0][1]);
-  const last = keys[keys.length - 1];
-  if (t >= last[0]) return Object.assign(out, last[1]);
+type Key = [t: number, x: number, y: number, z: number];
+// Smooth cubic interpolation with the incoming and outgoing tangent shared
+// at each key, so the racquet keeps its velocity through the impact frame.
+function curve(time: number, frames: Key[]) {
+  const last = frames.length - 1;
   let i = 0;
-  while (t > keys[i + 1][0]) i++;
-  const [t0, a] = keys[i];
-  const [t1, b] = keys[i + 1];
-  let u = (t - t0) / (t1 - t0);
-  u = u * u * (3 - 2 * u);
-  for (const k of KEYS) out[k] = a[k] + (b[k] - a[k]) * u;
-  return out;
+  while (i + 1 < last && time > frames[i + 1][0]) i++;
+  const a = frames[Math.max(i - 1, 0)],
+    b = frames[i],
+    c = frames[i + 1],
+    d = frames[Math.min(i + 2, last)];
+  const h = c[0] - b[0],
+    u = clamp((time - b[0]) / h, 0, 1);
+  function value(n: number) {
+    return (
+      lerp(b[n], c[n], u * u * (3 - 2 * u)) +
+      h * u * (1 - u) * (((1 - u) * (c[n] - a[n])) / (c[0] - a[0]) - (u * (d[n] - b[n])) / (d[0] - b[0]))
+    );
+  }
+  return vec(value(1), value(2), value(3));
 }
 
-export type PlayerLook = {
-  name: "federer" | "nadal";
-  lefty: boolean;
-  skin: number;
-  hair: number;
-  shorts: number;
-  racket: number;
-  racketTrim: number;
-  grip: number;
-  shoeAccent: number;
-};
-
-const L1 = 0.43;
-const L2 = 0.47;
-
-function shirtTexture(name: "federer" | "nadal") {
-  const tex = canvasTexture(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = "#f7f6f1";
-    ctx.fillRect(0, 0, w, h);
-    if (name === "federer") {
-      // White polo with a thin gold line across the chest.
-      ctx.fillStyle = "#c9a23f";
-      ctx.fillRect(0, 30, w, 2.5);
-    }
-  });
-  return tex;
-}
-
-function stringsTexture() {
-  const tex = canvasTexture(64, 64, (ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = "rgba(245,240,220,0.85)";
-    ctx.lineWidth = 1.2;
-    for (let i = 4; i < w; i += 7) {
-      ctx.beginPath();
-      ctx.moveTo(i, 0);
-      ctx.lineTo(i, h);
-      ctx.moveTo(0, i);
-      ctx.lineTo(w, i);
-      ctx.stroke();
-    }
-  });
-  return tex;
-}
-
+const strokeTime = { fh: 0.3, bh: 0.3, toss: 0.3, serveHit: 0.14 };
 export class PlayerRig {
-  root = new THREE.Group();
-  private body = new THREE.Group();
-  private torso = new THREE.Group();
-  private head = new THREE.Group();
-  private shR = new THREE.Group();
-  private elR = new THREE.Group();
-  private shO = new THREE.Group();
-  private elO = new THREE.Group();
-  private thR = new THREE.Group();
-  private knR = new THREE.Group();
-  private thO = new THREE.Group();
-  private knO = new THREE.Group();
-  private racket = new THREE.Group();
-  private offHand = new THREE.Object3D();
-  private m: number;
-  private phase = 0;
-  private time = Math.random() * 10;
-  private anim: { name: AnimName; t: number; speed: number } | null = null;
-  private pose: Pose = { ...READY };
-  private swingPose: Pose = { ...READY };
-  private yaw = 0;
-  private smoothSpeed = 0;
-  private headYaw = 0;
-  private textures: THREE.Texture[] = [];
+  readonly root = new THREE.Group();
+  readonly look: { lefty: boolean };
+  private readonly model: ReturnType<typeof athlete>;
+  private readonly hand: number;
+  private readonly offHand = vec();
+  private readonly hit = vec();
+  private struck = false;
+  private onContact = false;
+  private action: AnimName | null = null;
+  private reactionAt = -10;
+  private wonPoint = false;
+  private age = 0;
+  private rate = 1;
+  private time = 0;
+  private cycle = 0;
+  private effort = 0;
+  private rotation = 0;
+  private gaze = 0;
+  private pitch = 0;
+  private readonly feet = [vec(), vec()];
+  private readonly lift = [0, 0];
+  private initialized = false;
 
-  constructor(public look: PlayerLook) {
-    this.m = look.lefty ? -1 : 1;
-    this.build();
-    this.root.scale.setScalar(PLAYER_SCALE);
+  constructor(lefty: boolean) {
+    this.look = { lefty };
+    this.hand = lefty ? 1 : -1;
+    this.model = athlete(lefty);
+    const { head, body, hips, arms, legs, racquet } = this.model;
+    this.root.add(body, head, hips, racquet);
+    arms.forEach((a) => this.root.add(a.upper, a.lower));
+    legs.forEach((l) => this.root.add(l.thigh, l.shin, l.shoe));
   }
-
-  private build() {
-    const look = this.look;
-    const m = this.m;
-    const lambert = (color: number, map?: THREE.Texture) =>
-      new THREE.MeshLambertMaterial({ color, map });
-    const skin = lambert(look.skin);
-    const white = lambert(0xf4f2ea);
-    const shirtTex = shirtTexture(look.name);
-    this.textures.push(shirtTex);
-    const shirt = lambert(0xffffff, shirtTex);
-    const sleeve = lambert(0xf7f6f1);
-    // Nadal: sleeveless shirt and shorts to below the knee.
-    const sleeveless = look.name === "nadal";
-    const capri = look.name === "nadal";
-    const shortsMat = lambert(look.shorts);
-    const add = (parent: THREE.Object3D, mesh: THREE.Mesh) => {
-      mesh.castShadow = true;
-      parent.add(mesh);
-      return mesh;
-    };
-
-    this.root.add(this.body);
-    this.body.add(this.torso);
-
-    // Torso, collar, shorts.
-    const chest = add(this.torso, new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.27, 4, 12), shirt));
-    chest.position.y = 0.285;
-    chest.scale.set(1.16, 1, 0.74);
-    if (!sleeveless) {
-      const collar = add(this.torso, new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.085, 0.05, 10), white));
-      collar.position.y = 0.555;
-    }
-    const neck = add(this.torso, new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.1, 8), skin));
-    neck.position.y = 0.6;
-    const shorts = add(this.body, new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.25, 12), shortsMat));
-    shorts.position.y = -0.045;
-    shorts.scale.set(1, 1, 0.78);
-
-    // Head.
-    this.torso.add(this.head);
-    this.head.position.y = 0.63;
-    const skull = add(this.head, new THREE.Mesh(new THREE.SphereGeometry(0.112, 14, 12), skin));
-    skull.position.y = 0.1;
-    skull.scale.set(0.95, 1.08, 1);
-    const dark = lambert(0x1c1410);
-    for (const s of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 5), dark);
-      eye.position.set(s * 0.04, 0.115, 0.102);
-      this.head.add(eye);
-    }
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 5), skin);
-    nose.position.set(0, 0.09, 0.113);
-    this.head.add(nose);
-    this.buildHair();
-
-    // Arms.
-    const arm = (sh: THREE.Group, el: THREE.Group, x: number, hand: THREE.Object3D, band: number | null) => {
-      this.torso.add(sh);
-      sh.position.set(x, 0.47, 0);
-      sh.rotation.order = "YXZ";
-      if (!sleeveless) {
-        const slv = add(sh, new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.09, 3, 8), sleeve));
-        slv.position.y = -0.07;
-      }
-      const upper = add(sh, new THREE.Mesh(new THREE.CapsuleGeometry(0.043, 0.2, 3, 8), skin));
-      upper.position.y = -0.14;
-      sh.add(el);
-      el.position.y = -0.28;
-      const fore = add(el, new THREE.Mesh(new THREE.CapsuleGeometry(0.037, 0.19, 3, 8), skin));
-      fore.position.y = -0.13;
-      if (band !== null) {
-        const wb = add(el, new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.043, 0.06, 8), lambert(band)));
-        wb.position.y = -0.215;
-      }
-      const palm = add(el, new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), skin));
-      palm.position.y = -0.275;
-      el.add(hand);
-      hand.position.y = -0.275;
-    };
-    arm(this.shR, this.elR, -0.215 * m, this.racket, 0xf4f2ea);
-    arm(this.shO, this.elO, 0.215 * m, this.offHand, look.name === "nadal" ? 0xf4f2ea : null);
-
-    // Legs.
-    const leg = (th: THREE.Group, kn: THREE.Group, x: number) => {
-      this.body.add(th);
-      th.position.set(x, -0.02, 0);
-      const thigh = add(th, new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.29, 3, 8), skin));
-      thigh.position.y = -0.215;
-      th.add(kn);
-      kn.position.y = -L1;
-      if (capri) {
-        const cover = add(th, new THREE.Mesh(new THREE.CapsuleGeometry(0.076, 0.3, 3, 8), shortsMat));
-        cover.position.y = -0.225;
-        const cuff = add(kn, new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.058, 0.11, 8), shortsMat));
-        cuff.position.y = -0.05;
-      }
-      const shin = add(kn, new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.27, 3, 8), skin));
-      shin.position.y = -0.2;
-      const sock = add(kn, new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.048, 0.13, 8), white));
-      sock.position.y = -0.35;
-      const shoe = add(kn, new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.075, 0.26), white));
-      shoe.position.set(0, -0.43, 0.05);
-      const stripe = add(kn, new THREE.Mesh(new THREE.BoxGeometry(0.104, 0.03, 0.12), lambert(look.shoeAccent)));
-      stripe.position.set(0, -0.425, 0.05);
-    };
-    leg(this.thR, this.knR, -0.1 * m);
-    leg(this.thO, this.knO, 0.1 * m);
-
-    // Graphite racket: lies in the local x-y plane and extends along -y.
-    const frame = lambert(look.racket);
-    const trim = lambert(look.racketTrim);
-    const handle = add(this.racket, new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.24, 8), lambert(look.grip)));
-    handle.position.y = -0.07;
-    // Open throat: two arms from the handle to the hoop.
-    for (const s of [-1, 1]) {
-      const throat = add(this.racket, new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.013, 0.19, 6), trim));
-      throat.position.set(s * 0.036, -0.272, 0);
-      throat.rotation.z = s * 0.39;
-    }
-    const hoop = add(this.racket, new THREE.Mesh(new THREE.TorusGeometry(0.136, 0.014, 6, 24), frame));
-    hoop.position.y = -0.5;
-    hoop.scale.set(0.9, 1.18, 1);
-    const stringsTex = stringsTexture();
-    this.textures.push(stringsTex);
-    const strings = new THREE.Mesh(
-      new THREE.CircleGeometry(0.133, 20),
-      new THREE.MeshBasicMaterial({ map: stringsTex, transparent: true, side: THREE.DoubleSide, depthWrite: false }),
-    );
-    strings.position.y = -0.5;
-    strings.scale.set(0.9, 1.18, 1);
-    this.racket.add(strings);
-  }
-
-  private buildHair() {
-    const look = this.look;
-    const hair = new THREE.MeshLambertMaterial({ color: look.hair, flatShading: true });
-    const white = new THREE.MeshLambertMaterial({ color: 0xf4f2ea });
-    const add = (mesh: THREE.Mesh) => {
-      mesh.castShadow = true;
-      this.head.add(mesh);
-      return mesh;
-    };
-    const long = look.name === "nadal";
-    const cap = add(new THREE.Mesh(new THREE.SphereGeometry(0.122, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), hair));
-    cap.position.y = 0.105;
-    cap.scale.set(0.98, 1.1, 1.03);
-    // Hair at the sides and back. The face stays open. Nadal: to the shoulders.
-    const len = long ? 0.27 : 0.15;
-    const fall = add(
-      new THREE.Mesh(
-        new THREE.CylinderGeometry(0.124, long ? 0.15 : 0.132, len, 14, 1, true, Math.PI * 0.62, Math.PI * 1.76),
-        new THREE.MeshLambertMaterial({ color: look.hair, side: THREE.DoubleSide, flatShading: true }),
-      ),
-    );
-    fall.position.set(0, 0.135 - len / 2, -0.005);
-    fall.rotation.y = Math.PI;
-    // White headband.
-    const band = add(new THREE.Mesh(new THREE.TorusGeometry(0.111, long ? 0.024 : 0.019, 6, 20), white));
-    band.rotation.x = Math.PI / 2 - 0.12;
-    band.position.y = 0.156;
-    if (long) {
-      // Bandana knot: two tails at the back.
-      for (const s of [-1, 1]) {
-        const tail = add(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.12, 0.012), white));
-        tail.position.set(s * 0.025, 0.085, -0.142);
-        tail.rotation.set(0.18, 0, s * 0.28);
-      }
-    }
-  }
-
-  play(name: AnimName, speed = 1) {
-    this.anim = { name, t: 0, speed };
-  }
-
-  stop() {
-    this.anim = null;
-  }
-
-  get playing(): AnimName | null {
-    return this.anim?.name ?? null;
-  }
-
-  /** Seconds from `play` to the moment the strings meet the ball. */
   static contactTime(name: AnimName, speed = 1) {
-    return TRACKS[name].contact / speed;
+    return strokeTime[name] / speed;
   }
-
+  react(won: boolean) {
+    this.reactionAt = this.time;
+    this.wonPoint = won;
+  }
+  play(name: AnimName, speed = 1) {
+    this.action = name;
+    this.age = 0;
+    this.rate = speed;
+    this.struck = false;
+  }
+  stop() {
+    this.action = null;
+    this.struck = false;
+  }
+  contact(position: THREE.Vector3) {
+    if (!this.action) return;
+    this.hit.copy(position);
+    this.struck = true;
+    this.age = strokeTime[this.action];
+    this.onContact = true;
+  }
   offHandPosition(out: THREE.Vector3) {
-    return this.offHand.getWorldPosition(out);
+    return out.copy(this.offHand).applyMatrix4(this.root.matrixWorld);
   }
-
-  /**
-   * @param vx world velocity x
-   * @param vz world velocity z
-   * @param face +1 when the player looks toward +z, -1 toward -z
-   * @param look a world point the head follows (the ball)
-   */
-  update(dt: number, x: number, z: number, vx: number, vz: number, face: number, look?: THREE.Vector3) {
-    this.time += dt;
-    const speed = Math.hypot(vx, vz);
-    this.smoothSpeed += (speed - this.smoothSpeed) * Math.min(1, dt * 10);
-    const s = Math.min(1, this.smoothSpeed / 5.5);
-    this.phase += dt * (5 + this.smoothSpeed * 1.6);
-    const ph = this.phase;
-    const p = this.pose;
-
-    // Locomotion: blend the ready stance with a run cycle.
-    const run: Pose = {
-      lean: 0.34, twist: 0.1 * Math.sin(ph),
-      rSx: -0.45 - 0.3 * Math.sin(ph), rSy: 0, rSz: -0.12, rEl: -1.3, rWr: -0.5,
-      oSx: -0.2 + 0.65 * Math.sin(ph), oSy: 0, oSz: 0.12, oEl: -1.25,
-      rTh: -0.3 - 0.8 * Math.sin(ph), rKn: Math.max(0.12, 0.6 + 0.75 * Math.sin(ph + 1.3)),
-      oTh: -0.3 + 0.8 * Math.sin(ph), oKn: Math.max(0.12, 0.6 - 0.75 * Math.sin(ph + 1.3)),
-      jump: 0.04 * Math.abs(Math.sin(ph)),
-    };
-    for (const k of KEYS) p[k] = READY[k] + (run[k] - READY[k]) * s;
-    p.jump += (1 - s) * 0.025 * Math.abs(Math.sin(this.time * 4.2));
-
-    // Overlay the stroke.
-    if (this.anim) {
-      const track: Track = TRACKS[this.anim.name];
-      this.anim.t += dt * this.anim.speed;
-      const t = this.anim.t;
-      const end = track.keys[track.keys.length - 1][0];
-      sample(track, t, this.swingPose);
-      let w = Math.min(1, t / 0.07);
-      if (!track.hold) w = Math.min(w, Math.max(0, (end + 0.16 - t) / 0.16));
-      // Keep the legs running under a ground stroke.
-      const legW = this.anim.name === "fh" || this.anim.name === "bh" ? w * (1 - s) : w;
-      for (const k of KEYS) {
-        const kw = k === "rTh" || k === "rKn" || k === "oTh" || k === "oKn" ? legW : w;
-        p[k] += (this.swingPose[k] - p[k]) * kw;
-      }
-      if (!track.hold && t > end + 0.16) this.anim = null;
-    }
-
-    // Apply to the joints.
-    const m = this.m;
-    this.torso.rotation.set(p.lean, m * p.twist, 0);
-    this.shR.rotation.set(p.rSx, m * p.rSy, m * p.rSz);
-    this.elR.rotation.x = p.rEl;
-    this.racket.rotation.x = p.rWr;
-    this.shO.rotation.set(p.oSx, -m * p.oSy, -m * p.oSz);
-    this.elO.rotation.x = p.oEl;
-    this.thR.rotation.set(p.rTh, 0, -m * 0.07);
-    this.knR.rotation.x = p.rKn;
-    this.thO.rotation.set(p.oTh, 0, m * 0.07);
-    this.knO.rotation.x = p.oKn;
-    const reach = Math.max(
-      L1 * Math.cos(p.rTh) + L2 * Math.cos(p.rTh + p.rKn),
-      L1 * Math.cos(p.oTh) + L2 * Math.cos(p.oTh + p.oKn),
-    );
-    this.body.position.y = reach + 0.02 + p.jump;
-
-    // Face the net, turning a little into the run.
-    const baseYaw = face > 0 ? 0 : Math.PI;
-    let turn = 0;
-    if (this.smoothSpeed > 0.6) {
-      const local = Math.atan2(vx * face, vz * face);
-      turn = Math.max(-0.9, Math.min(0.9, local)) * s;
-      if (Math.abs(local) > Math.PI / 2) turn = Math.sign(local) * 0.5 * s;
-    }
-    const target = baseYaw + turn;
-    let dy = target - this.yaw;
-    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    this.yaw += dy * Math.min(1, dt * 9);
-    this.root.rotation.y = this.yaw;
-    this.root.position.set(x, 0, z);
-
-    if (look) {
-      const a = Math.atan2(look.x - x, look.z - z) - this.yaw - m * p.twist;
-      const wrapped = Math.atan2(Math.sin(a), Math.cos(a));
-      const clamped = Math.max(-1.1, Math.min(1.1, wrapped));
-      this.headYaw += (clamped - this.headYaw) * Math.min(1, dt * 8);
-      this.head.rotation.y = this.headYaw;
-    }
-  }
-
   dispose() {
-    this.textures.forEach((t) => t.dispose());
     this.root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
-      const mat = mesh.material as THREE.Material | undefined;
-      if (mat) mat.dispose();
+      if (o instanceof THREE.Mesh) {
+        o.geometry.dispose();
+        o.material.dispose();
+      }
     });
+  }
+
+  update(dt: number, x: number, z: number, vx: number, vz: number, face: 1 | -1, ball: THREE.Vector3) {
+    const { body, hips, head, legs, arms, racquet } = this.model;
+    const h = this.hand;
+    this.root.position.set(x, 0, z);
+    this.root.rotation.y = face < 0 ? pi : 0;
+    this.time += dt;
+    if (!this.onContact) this.age += dt * this.rate;
+    this.onContact = false;
+    const action = this.action,
+      t = this.age;
+    if (action && action !== "toss" && t > 0.79) this.stop();
+    const speed = Math.hypot(vx, vz);
+    this.effort = damp(this.effort, smoothstep(speed, 0.12, 5.55), 17, dt);
+    const run = this.effort;
+    const dx = (face * vx) / (speed || 1),
+      dz = (face * vz) / (speed || 1);
+    const stride = clamp(speed * 0.115, 0, 0.46);
+    this.cycle = (this.cycle + dt * clamp(speed * 1.45, 0, 1.55 + run * 1.07)) % 1;
+    const pulse = Math.sin(this.cycle * 2 * pi);
+    const breath = Math.sin(this.time * 4.3);
+    const since = this.time - this.reactionAt;
+    const relax = smoothstep(since, 0.12, 0.48) * (1 - smoothstep(since, 1.16, 1.76));
+    const cheer = this.wonPoint ? relax : 0;
+    const swing = action === "fh" || action === "bh";
+    const side = action === "bh" ? -h : h;
+    const toss = action === "toss",
+      serve = action === "serveHit";
+    const load = toss ? smoothstep(t, 0.024, 0.46) : serve ? 1 - smoothstep(t, 0, 0.132) : 0;
+    const extend = serve ? Math.sin(pi * smoothstep(t, 0.017, 0.288)) : 0;
+    const drive = swing ? Math.sin(pi * smoothstep(t, 0, 0.566)) : 0;
+    const set = swing ? smoothstep(t, 0, 0.172) * (1 - smoothstep(t, 0.155, 0.344)) : 0;
+    const finish = swing ? smoothstep(t, 0.218, 0.414) * (1 - smoothstep(t, 0.45, 0.706)) : 0;
+    const land = serve ? smoothstep(t, 0.151, 0.313) * (1 - smoothstep(t, 0.36, 0.701)) : 0;
+    const offset = side * drive * 0.111;
+    const shift = 0.089 * run * Math.cos(this.cycle * 4 * pi);
+    const pelvisY =
+      0.899 +
+      0.012 * breath +
+      shift * 0.5 -
+      0.065 * run -
+      0.071 * load +
+      0.249 * extend -
+      0.105 * land -
+      0.059 * drive;
+    const twist = side * (set * 1.1 - finish * 0.995) + h * (load * 0.975 - land * 0.754);
+    this.rotation = damp(this.rotation, dx * run * 1.08, 11, dt);
+    const heading = this.rotation * (1 - drive * 0.8);
+    hips.position.set(offset, pelvisY, 0.043 * drive + 0.155 * land + 0.154 * extend);
+    hips.rotation.set(0.02, heading * 0.78 + twist * 0.48, -offset * 0.47, "YXZ");
+    body.position.copy(hips.position);
+    body.rotation.set(
+      0.234 - cheer * 0.232 + run * 0.133 - load * 0.389 - extend * 0.228 + land * 0.47 + 0.098 * drive,
+      heading * 0.71 + twist,
+      -offset * 1.11 - h * load * 0.342 + h * extend * 0.227 + dx * run * 0.091,
+      "YXZ",
+    );
+    const onTorso = (xx: number, yy: number, zz = 0) =>
+      vec(xx, yy, zz).applyQuaternion(body.quaternion).add(body.position);
+    head.position.copy(onTorso(0, 0.644, 0.035));
+    const look = vec((ball.x - x) * face, ball.y - head.position.y, (ball.z - z) * face);
+    this.gaze = damp(this.gaze, clamp(Math.atan2(look.x, Math.max(0.3, look.z)), -1, 1), 12, dt);
+    this.pitch = damp(
+      this.pitch,
+      clamp(-Math.atan2(look.y, Math.max(0.59, Math.hypot(look.x, look.z))), -1.03, 0.51),
+      11,
+      dt,
+    );
+    head.rotation.set(
+      lerp(this.pitch + 0.04, this.wonPoint ? -0.26 : 0.43, relax),
+      this.gaze + twist * 0.16,
+      -offset * 0.66,
+      "YXZ",
+    );
+
+    for (let i = 0; i < 2; i++) {
+      const s = i * 2 - 1,
+        leg = legs[i];
+      const phase = (this.cycle + i * 0.5) % 1;
+      const step = phase > 0.39 ? smoothstep(phase, 0.39, 1) : 0;
+      const spread = 0.228 - run * 0.095 + drive * 0.078;
+      const turn = heading * 0.85 + s * (0.22 - run * 0.135) + twist * 0.34;
+      const ankle = this.feet[i];
+      const swingHeight = Math.sin(pi * step);
+      const base = vec(
+        s * spread,
+        0,
+        s * (-0.083 - h * load * 0.179 + side * drive * 0.11 - h * land * 0.24),
+      ).applyAxisAngle(up, heading * 0.81);
+      // During stance retain the foot's world position as the root travels
+      // over it. Move the unloaded foot past it to the next plant.
+      const along = phase <= 0.39 ? stride * (1 - (2 * phase) / 0.39) : stride * (2 * step - 1);
+      const target = vec(
+        base.x + dx * along,
+        0.084 + run * swingHeight * 0.242 + extend * (s === h ? 0.273 : 0.206),
+        base.z + dz * along,
+      );
+      if (!this.initialized) ankle.copy(target);
+      else {
+        ankle.x -= vx * face * dt;
+        ankle.z -= vz * face * dt;
+        const planted = phase <= 0.39 && speed > 0.35 && Math.abs(along) < 0.42;
+        ankle.lerp(target, 1 - Math.exp(-dt * (planted ? 3 : 24 + 27 * run)));
+        if (ankle.distanceToSquared(target) > 0.16) ankle.copy(target);
+      }
+      this.lift[i] = damp(this.lift[i], target.y, 32, dt);
+      ankle.y = Math.max(0.084, this.lift[i]);
+      const pivot = vec(0.101 * s, 0, 0)
+        .applyQuaternion(hips.quaternion)
+        .add(hips.position);
+      const solved = ankle.clone();
+      solve(
+        leg.thigh,
+        leg.shin,
+        pivot,
+        solved,
+        vec(Math.sin(turn) + 0.28 * s, 0, Math.cos(turn)),
+        0.444,
+        0.439,
+      );
+      leg.shoe.position.copy(solved);
+      leg.shoe.rotation.set(clamp((solved.y - 0.084) * 3.9, 0, 0.95) * (1 - step), turn, 0, "YXZ");
+    }
+    this.initialized = true;
+
+    // Hand targets are in the player's frame, facing +Z. The grip and the
+    // hoop follow separate tracks to retain wrist lag on the forward swing.
+    const ready = vec(h * 0.274, pelvisY + 0.164, 0.503);
+    const balance = vec(-h * 0.066, pelvisY + 0.21, 0.53);
+    const neutral = vec(h * 0.202, 0.563, 0.714);
+    const grip = ready.clone(),
+      axis = neutral.clone(),
+      free = balance.clone();
+    const active =
+      swing || serve ? smoothstep(t, 0.003, 0.12) * (1 - smoothstep(t, 0.464, 0.72)) : toss ? 1 : 0;
+    const pump = run * (1 - active);
+    grip.x += pump * h * 0.135;
+    grip.y += pulse * pump * 0.143;
+    grip.z -= pump * (0.32 + 0.214 * pulse);
+    free.x -= pump * h * 0.119;
+    free.y -= pulse * pump * 0.145;
+    free.z -= pump * (0.33 - 0.254 * pulse);
+    axis.x += pump * h * 0.568;
+    axis.y -= pump * (0.38 + 0.4 * pulse);
+
+    if (swing) {
+      const bh = action === "bh";
+      const both = bh && this.look.lefty;
+      const weight = 1 - smoothstep(t, 0.48, 0.71);
+      const reach = curve(t, [
+        [0, ready.x, ready.y, ready.z],
+        [0.155, side * 0.47, 1.13, bh ? 0.162 : -0.275],
+        [0.236, side * 0.495, 0.874, 0.06],
+        [0.3, side * (bh ? 0.333 : 0.506), 1.014, 0.467],
+        [0.382, -side * 0.091, 1.352, 0.584],
+        [0.492, -side * 0.415, 1.546, 0.175],
+        [0.72, ready.x, ready.y, ready.z],
+      ]);
+      const aim = curve(t, [
+        [0, neutral.x, neutral.y, neutral.z],
+        [0.149, side * 0.61, 0.65, -0.79],
+        [0.215, side * 0.687, -0.37, -0.854],
+        [0.3, side, 0.035, 0.067],
+        [0.372, side * 0.21, 0.615, 0.81],
+        [0.497, -side * 0.796, 0.48, -0.642],
+        [0.72, neutral.x, neutral.y, neutral.z],
+      ]).normalize();
+      const incoming = this.struck ? this.hit : ball;
+      const tracking = smoothstep(t, 0.169, 0.297) * (1 - smoothstep(t, 0.302, 0.404));
+      const toBall = vec((incoming.x - x) * face, incoming.y, (incoming.z - z) * face).divideScalar(
+        this.root.scale.x,
+      );
+      const hoop = reach.clone().addScaledVector(aim, 0.461);
+      const adjustment = toBall.sub(hoop).clampLength(0, 0.847).multiplyScalar(tracking);
+      // For a low ball, drop the racquet head first. Extend the arm for
+      // the remaining distance, limited by the elbow solver below.
+      aim.addScaledVector(adjustment, 0.98).normalize();
+      reach.copy(hoop).add(adjustment).addScaledVector(aim, -0.461);
+      grip.lerp(reach, weight);
+      axis.lerp(aim, weight);
+      if (both) free.lerp(grip.clone().addScaledVector(aim, 0.095), active);
+      else
+        free.lerp(
+          curve(t, [
+            [0, balance.x, balance.y, balance.z],
+            [0.146, side * 0.183, 1.394, 0.602],
+            [0.312, -side * 0.552, 1.178, 0.102],
+            [0.46, -side * 0.292, 1.19, -0.157],
+            [0.71, balance.x, balance.y, balance.z],
+          ]),
+          weight,
+        );
+    } else if (toss || serve) {
+      const uncoil = toss ? smoothstep(t, 0.016, 0.462) : 1;
+      const winding = vec(0.422 * h, 1.445, -0.351);
+      const point = vec(-0.197 * h, 1.94, 0.227);
+      const backswing = vec(0.031 * h, 0.504, -0.966);
+      if (toss) {
+        grip.lerp(winding, uncoil);
+        axis.lerp(backswing, uncoil);
+        free.copy(
+          curve(t, [
+            [0, balance.x, balance.y, balance.z],
+            [0.112, -h * 0.18, 1.04, 0.6],
+            [0.3, -h * 0.08, 1.733, 0.49],
+            [0.46, point.x, point.y, point.z],
+          ]),
+        );
+      } else {
+        grip.copy(
+          curve(t, [
+            [0, winding.x, winding.y, winding.z],
+            [0.068, h * 0.384, 1.75, -0.254],
+            [0.14, h * 0.16, 2.133, 0.296],
+            [0.229, -h * 0.17, 1.547, 0.663],
+            [0.357, -h * 0.375, 0.911, 0.302],
+            [0.735, ready.x, ready.y, ready.z],
+          ]),
+        );
+        axis.copy(
+          curve(t, [
+            [0, backswing.x, backswing.y, backswing.z],
+            [0.068, 0.62 * h, 0.144, -0.91],
+            [0.14, 0.072 * h, 0.979, 0.192],
+            [0.213, -h * 0.44, 0.139, 0.98],
+            [0.357, -h * 0.452, -0.949, 0.221],
+            [0.735, neutral.x, neutral.y, neutral.z],
+          ]),
+        );
+        free.copy(
+          curve(t, [
+            [0, point.x, point.y, point.z],
+            [0.122, -h * 0.354, 1.344, 0.167],
+            [0.34, -h * 0.291, 1.033, -0.062],
+            [0.735, balance.x, balance.y, balance.z],
+          ]),
+        );
+      }
+    }
+    axis.normalize();
+    if (serve) {
+      const hit = smoothstep(t, 0.085, 0.139) * (1 - smoothstep(t, 0.14, 0.202));
+      const contact = this.struck ? this.hit : ball;
+      const point = vec((contact.x - x) * face, contact.y, (contact.z - z) * face).divideScalar(
+        this.root.scale.x,
+      );
+      const reach = point
+        .clone()
+        .sub(onTorso(h * 0.189, 0.431))
+        .normalize();
+      axis.lerp(reach, hit).normalize();
+      grip.lerp(point.addScaledVector(reach, -0.461), hit);
+    }
+    // Let the racquet fall to the side between points. A short pull of
+    // the free arm follows a winner, after the stroke has finished.
+    if (relax > 0) {
+      const pump = smoothstep(since, 0.56, 0.77);
+      free.lerp(vec(-h * 0.294, 0.78 + cheer * (0.945 - pump * 0.344), 0.19 + cheer * 0.217), relax);
+      grip.lerp(vec(h * 0.372, 0.848, 0.163), relax);
+      axis.lerp(vec(0.246 * h, -0.79, 0.54), relax).normalize();
+    }
+    const desired = grip.clone().addScaledVector(axis, 0.461);
+    for (let i = 0; i < 2; i++) {
+      const s = i * 2 - 1,
+        arm = arms[i],
+        target = s === h ? grip : free;
+      const shoulder = onTorso(s * 0.189, 0.431, 0.004);
+      const elbow = vec(s * (0.72 + run * 0.1), -0.9 + load, -0.695);
+      solve(arm.upper, arm.lower, shoulder, target, elbow, 0.31, 0.299);
+    }
+    this.offHand.copy(free).add(vec(0, 0.072, 0.035));
+    racquet.position.copy(grip);
+    axis.lerp(desired.sub(grip).normalize(), drive).normalize();
+    racquet.quaternion.setFromUnitVectors(up, axis);
+    racquet.rotateY(-0.19 * h + set * 0.54 * h - finish * h * 0.88);
   }
 }
 
 export function createPlayers() {
-  // Federer: white polo, white headband, black and red frame.
-  const federer = new PlayerRig({
-    name: "federer",
-    lefty: false,
-    skin: 0xddb08c,
-    hair: 0x3b2a1c,
-    shorts: 0xf6f5f0,
-    racket: 0x18181a,
-    racketTrim: 0xb3262c,
-    grip: 0xf1efe6,
-    shoeAccent: 0xc9a23f,
-  });
-  // Nadal: left-handed, sleeveless shirt, long shorts, yellow and black frame.
-  const nadal = new PlayerRig({
-    name: "nadal",
-    lefty: true,
-    skin: 0xc9906a,
-    hair: 0x2a1a10,
-    shorts: 0xf6f5f0,
-    racket: 0xeec51f,
-    racketTrim: 0x18181a,
-    grip: 0xf1efe6,
-    shoeAccent: 0x18181a,
-  });
-  return { federer, nadal };
+  return { player: new PlayerRig(true), rival: new PlayerRig(false) };
 }

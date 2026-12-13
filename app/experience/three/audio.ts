@@ -1,141 +1,174 @@
 import type { SoundName } from "./game";
 
-/** Small synthesised sound set: no audio files to download. */
+// The impact recording has 500 ms per take, including its reflection tail.
+// The stereo crowd track has three short reactions and a longer one for game.
+const takes = {
+  hit: { start: 0, count: 7 },
+  serve: { start: 7, count: 4 },
+  bounce: { start: 11, count: 8 },
+  net: { start: 19, count: 1 },
+};
+type Bank = "contacts" | "crowd" | "stands";
+type Voice = { source: AudioBufferSourceNode; gain: GainNode };
+const level = 0.83;
+
 export class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
-  private noise: AudioBuffer | null = null;
-  private ambience: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
-  muted = false;
+  private buffers = new Map<Bank, AudioBuffer>();
+  private loading = new Set<Bank>();
+  private requests = new AbortController();
+  private previous = new Map<SoundName, number>();
+  private voices = new Set<Voice>();
+  private ambience?: Voice;
+  private active = true;
+  private muted = true;
 
-  /** Must be called from a user gesture. */
+  /** Create the context from a gesture. Muted matches never fetch audio. */
   unlock() {
     if (!this.ctx) {
       const Ctor =
         window.AudioContext ??
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) return;
-      this.ctx = new Ctor();
+      this.ctx = new Ctor({ latencyHint: "interactive" });
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.8;
+      this.master.gain.value = level;
       this.master.connect(this.ctx.destination);
-      const len = this.ctx.sampleRate * 2;
-      this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-      const data = this.noise.getChannelData(0);
-      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
     }
-    if (this.ctx.state === "suspended") void this.ctx.resume();
+    if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
+    this.prepare();
   }
 
-  setMuted(m: boolean) {
-    this.muted = m;
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05);
-    }
-  }
-
-  setAmbience(on: boolean) {
+  private async load(bank: Bank) {
     const ctx = this.ctx;
-    if (!ctx || !this.master || !this.noise) return;
-    if (on && !this.ambience) {
-      const src = ctx.createBufferSource();
-      src.buffer = this.noise;
-      src.loop = true;
-      const lp = ctx.createBiquadFilter();
-      lp.type = "lowpass";
-      lp.frequency.value = 480;
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      gain.gain.setTargetAtTime(0.045, ctx.currentTime, 0.8);
-      src.connect(lp).connect(gain).connect(this.master);
-      src.start();
-      this.ambience = { src, gain };
-    } else if (!on && this.ambience) {
-      const { src, gain } = this.ambience;
-      gain.gain.setTargetAtTime(0, ctx.currentTime, 0.3);
-      src.stop(ctx.currentTime + 1.5);
-      this.ambience = null;
+    if (!ctx || this.loading.has(bank) || this.buffers.has(bank)) return;
+    this.loading.add(bank);
+    try {
+      const response = await fetch("/static/audio/" + bank + ".mp3", { signal: this.requests.signal });
+      if (!response.ok) return;
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+      if (this.ctx !== ctx) return;
+      this.buffers.set(bank, buffer);
+      if (bank === "stands") this.startAmbience();
+    } catch {
+      // A failed bank can retry on the next unlock without interrupting play.
+    } finally {
+      this.loading.delete(bank);
     }
   }
 
-  play(name: SoundName, volume = 1) {
-    const ctx = this.ctx;
-    if (!ctx || !this.master || !this.noise || this.muted) return;
-    const t = ctx.currentTime;
-    const burst = (
-      freq: number,
-      q: number,
-      dur: number,
-      gainValue: number,
-      type: BiquadFilterType = "bandpass",
-    ) => {
-      const src = ctx.createBufferSource();
-      src.buffer = this.noise;
-      const f = ctx.createBiquadFilter();
-      f.type = type;
-      f.frequency.value = freq;
-      f.Q.value = q;
-      const gn = ctx.createGain();
-      gn.gain.setValueAtTime(gainValue, t);
-      gn.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-      src.connect(f).connect(gn).connect(this.master!);
-      src.start(t, Math.random());
-      src.stop(t + dur + 0.02);
+  private prepare() {
+    if (!this.ctx || this.muted) return;
+    void this.load("contacts");
+    void this.load("crowd");
+    void this.load("stands");
+    this.startAmbience();
+  }
+
+  private startAmbience() {
+    const buffer = this.buffers.get("stands");
+    if (!buffer || !this.active || this.muted || this.ambience) return;
+    const voice = this.voice(buffer, 0);
+    const now = voice.source.context.currentTime;
+    voice.gain.gain.setValueAtTime(0, now);
+    voice.gain.gain.linearRampToValueAtTime(0.045, now + 0.65);
+    voice.source.connect(voice.gain);
+    voice.source.loop = true;
+    voice.source.start(now, Math.random() * buffer.duration);
+    this.ambience = voice;
+  }
+
+  private voice(buffer: AudioBuffer, volume: number) {
+    const ctx = this.ctx!;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = buffer;
+    gain.gain.value = volume;
+    gain.connect(this.master!);
+    const voice = { source, gain };
+    this.voices.add(voice);
+    source.onended = () => {
+      this.voices.delete(voice);
+      source.disconnect();
+      gain.disconnect();
     };
-    const thump = (f0: number, f1: number, dur: number, gainValue: number) => {
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(f0, t);
-      osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
-      const gn = ctx.createGain();
-      gn.gain.setValueAtTime(gainValue, t);
-      gn.gain.exponentialRampToValueAtTime(0.0008, t + dur);
-      osc.connect(gn).connect(this.master!);
-      osc.start(t);
-      osc.stop(t + dur + 0.02);
-    };
-    if (name === "hit" || name === "serve") {
-      const v = volume * (name === "serve" ? 1.1 : 1);
-      burst(1500, 0.9, 0.07, 0.75 * v);
-      thump(230, 95, 0.09, 0.8 * v);
-    } else if (name === "bounce") {
-      thump(170, 80, 0.06, 0.5 * volume);
-      burst(700, 0.7, 0.04, 0.2 * volume, "lowpass");
-    } else if (name === "net") {
-      burst(420, 0.6, 0.16, 0.5 * volume, "lowpass");
-    } else if (name === "applause" || name === "gasp") {
-      const dur = name === "applause" ? 2.6 : 0.8;
-      const src = ctx.createBufferSource();
-      src.buffer = this.noise;
-      src.loop = true;
-      const bp = ctx.createBiquadFilter();
-      bp.type = "bandpass";
-      bp.frequency.value = name === "applause" ? 2600 : 900;
-      bp.Q.value = 0.5;
-      const gn = ctx.createGain();
-      gn.gain.setValueAtTime(0.0001, t);
-      const peak = 0.3 * volume;
-      // Many overlapping claps: a quick random flutter under a slow envelope.
-      const stepLen = 0.03;
-      for (let i = 0; i * stepLen < dur; i++) {
-        const u = (i * stepLen) / dur;
-        const env = Math.min(1, u * 9) * Math.pow(1 - u, 1.4);
-        gn.gain.linearRampToValueAtTime(
-          peak * env * (0.55 + Math.random() * 0.45) + 0.0001,
-          t + i * stepLen,
-        );
-      }
-      gn.gain.linearRampToValueAtTime(0.0001, t + dur);
-      src.connect(bp).connect(gn).connect(this.master);
-      src.start(t, Math.random());
-      src.stop(t + dur + 0.05);
+    return voice;
+  }
+
+  private silence() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const { source, gain } of this.voices) {
+      gain.gain.cancelScheduledValues(t);
+      gain.gain.setTargetAtTime(0, t, 0.014);
+      source.stop(t + 0.08);
     }
+    this.voices.clear();
+    this.ambience = undefined;
+  }
+
+  setMuted(muted: boolean) {
+    this.muted = muted;
+    if (muted) this.silence();
+    else this.prepare();
+  }
+
+  setActive(active: boolean) {
+    this.active = active;
+    if (active) this.startAmbience();
+    else this.silence();
+  }
+
+  private choose(name: SoundName, count: number) {
+    const last = this.previous.get(name);
+    const index =
+      last === undefined
+        ? Math.floor(Math.random() * count)
+        : (last + 1 + Math.floor(Math.random() * (count - 1))) % count;
+    this.previous.set(name, index);
+    return index;
+  }
+
+  play(name: SoundName, volume: number, pan: number, distance: number) {
+    const ctx = this.ctx;
+    if (!ctx || !this.active || this.muted) return;
+    const buffer = this.buffers.get(name === "applause" ? "crowd" : "contacts");
+    // Never queue an impact after the ball has already left the strings.
+    if (!buffer) return;
+    if (name === "applause") {
+      const game = volume === 1;
+      const { source, gain } = this.voice(buffer, volume * 0.78);
+      source.connect(gain);
+      const offset = game ? 9 : this.choose(name, 3) * 3;
+      source.start(ctx.currentTime + 0.14, offset, game ? buffer.duration - offset : 2.85);
+      return;
+    }
+
+    const { start, count } = takes[name];
+    const offset = (start + this.choose(name, count)) * 0.5;
+    const strength = name === "bounce" ? 0.78 : 1;
+    const { source, gain } = this.voice(buffer, strength * volume * (1 - 0.38 * distance));
+
+    // Follow the camera's left/right axis. At the other baseline the pop
+    // arrives slightly later, with less high-frequency string detail.
+    const air = ctx.createBiquadFilter();
+    air.type = "highshelf";
+    air.frequency.value = 2900;
+    air.gain.value = -5 * distance;
+    const position = ctx.createStereoPanner();
+    position.pan.value = pan;
+    source.connect(air).connect(position).connect(gain);
+    source.playbackRate.value = 1 + (Math.random() - 0.5) * 0.045 + (volume - 0.65) * 0.06;
+    source.start(ctx.currentTime + distance * 0.048, offset, 0.49);
   }
 
   dispose() {
-    this.ambience?.src.stop();
-    this.ambience = null;
+    this.requests.abort();
+    this.silence();
+    this.buffers.clear();
     void this.ctx?.close();
     this.ctx = null;
+    this.master = null;
   }
 }

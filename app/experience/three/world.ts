@@ -2,33 +2,20 @@ import * as THREE from "three";
 import * as K from "./constants";
 import type { ViewId } from "./constants";
 import { buildStadium } from "./stadium";
-import { buildAreas, type MonitorInfo, type MusicState } from "./areas";
+import { buildAreas, sets, type Pick, type MonitorInfo, type MusicState } from "./areas";
 import { createPlayers } from "./players";
 import { Game, type Call, type GameSnapshot } from "./game";
+import { createCourtCache } from "./courtCache";
+import { matchEffects, park } from "./matchEffects";
+import { canvasTexture } from "./builder";
 import { Sfx } from "./audio";
 
 type PoseDef = { pos: [number, number, number]; target: [number, number, number]; fov: number };
 
 // Camera positions, authored for a 16:10 screen and for a tall phone.
-const POSES: Record<ViewId, { land: PoseDef; port: PoseDef }> = {
-  home: {
-    land: { pos: [0, 14, 32.6], target: [0, 0, -6.9], fov: 40 },
-    port: { pos: [0, 14, 32.6], target: [0, 0, 1.5], fov: 60 },
-  },
-  music: {
-    land: { pos: [0, 7.6, 4.5], target: [0, 6.4, -27], fov: 34 },
-    port: { pos: [0, 7.6, 0.5], target: [0, 6.3, -27], fov: 60 },
-  },
-  software: {
-    land: { pos: [-8.2, 5.7, 0], target: [-18, 5.45, 0], fov: 36 },
-    port: { pos: [-6.2, 5.8, 0], target: [-18, 5.45, 0], fov: 60 },
-  },
-  volunteering: {
-    land: { pos: [0, 5.3, 13.6], target: [0, 4.85, 27.3], fov: 33 },
-    port: { pos: [0, 5.4, 11.6], target: [0, 4.85, 27.3], fov: 60 },
-  },
+const POSES: Record<"play", { land: PoseDef; port: PoseDef }> = {
   play: {
-    land: { pos: [0, 6.8, 24], target: [0, 0, 1], fov: 40 },
+    land: { pos: [0, 5.7, 22.75], target: [0, 0.59, 2.5], fov: 41 },
     port: { pos: [0, 17, 23.5], target: [0, 0, 2.5], fov: 62 },
   },
 };
@@ -58,10 +45,9 @@ const lerpAngle = (a: number, b: number, t: number) => {
 
 export type WorldOptions = {
   monitors: MonitorInfo[];
-  stack: string[];
   photos: string[];
   reducedMotion: boolean;
-  onPick: (kind: "monitor" | "photo", index: number) => void;
+  onPick: (kind: Pick, index: number) => void;
   onGameState: (s: GameSnapshot) => void;
   onCall: (c: Call | null) => void;
   onReady: () => void;
@@ -73,6 +59,7 @@ export type WorldHandle = {
   setMusic: (s: MusicState) => void;
   setMonitor: (i: number) => void;
   setPhoto: (i: number) => void;
+  reset: () => void;
   game: Game;
   sfx: Sfx;
   dispose: () => void;
@@ -80,62 +67,80 @@ export type WorldHandle = {
 
 export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): WorldHandle {
   const coarse = window.matchMedia("(pointer: coarse)").matches;
-  const lowPower = coarse || window.innerWidth < 820;
 
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
+  const context = canvas.getContext("webgl2", {
+    alpha: true,
     antialias: true,
     powerPreference: "high-performance",
   });
+  if (!context) throw new Error("WebGL 2 is unavailable");
+  const renderer = new THREE.WebGLRenderer({
+    context,
+    canvas,
+    alpha: true,
+    antialias: true,
+    powerPreference: "high-performance",
+  });
+  const gl = renderer.getContext();
+  const debug = gl.getExtension("WEBGL_debug_renderer_info");
+  const software =
+    debug && /swiftshader|llvmpipe|software/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
+  const cache = software ? createCourtCache(renderer) : null;
+  const lowPower = coarse || window.innerWidth < 820 || !!software;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowPower ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMapping = THREE.NoToneMapping;
+
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(31, 1.6, 0.3, 900);
 
-  // Light: a high afternoon sun from the south-west.
-  scene.add(new THREE.HemisphereLight(0xdcebff, 0x55703c, 1.15));
-  const sun = new THREE.DirectionalLight(0xfff0d2, 2.9);
-  sun.position.set(-36, 54, 25);
+  // A high afternoon sun.
+  scene.add(new THREE.HemisphereLight(0xe3edff, 0xffead8, 2.07));
+  const sun = new THREE.DirectionalLight(0xfff0d7, 1.91);
+  sun.position.set(-18, 39, -11);
   sun.castShadow = true;
   const sc = sun.shadow.camera;
-  sc.left = -46;
-  sc.right = 46;
-  sc.top = 46;
-  sc.bottom = -46;
+  sc.left = -26;
+  sc.right = 26;
+  sc.top = 26;
+  sc.bottom = -26;
   sc.near = 5;
   sc.far = 150;
   sc.updateProjectionMatrix();
-  sun.shadow.mapSize.setScalar(lowPower ? 2048 : 4096);
+  sun.shadow.mapSize.setScalar(lowPower ? 1536 : 3072);
   sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.06;
+  sun.shadow.normalBias = 0.025;
   scene.add(sun, sun.target);
 
-  const stadium = buildStadium({ lowPower });
+  const stadium = buildStadium();
+  const backdrop = park();
+  stadium.group.add(backdrop);
+  let seating: THREE.Group | undefined;
   scene.add(stadium.group);
   const areas = buildAreas(opts);
   scene.add(areas.group);
 
   const rigs = createPlayers();
-  scene.add(rigs.nadal.root, rigs.federer.root);
+  const movers = new THREE.Group();
+  movers.add(rigs.player.root, rigs.rival.root, stadium.moving);
+  scene.add(movers);
 
   // Ball, its ground shadow, and the landing marker.
   const ball = new THREE.Mesh(
     new THREE.SphereGeometry(K.BALL_R, 14, 10),
-    new THREE.MeshLambertMaterial({ color: 0xdff03c, emissive: 0x4e5612 }),
+    new THREE.MeshLambertMaterial({ color: 0xfaff30, emissive: 0x959911 }),
   );
-  scene.add(ball);
+  movers.add(ball);
   const blob = new THREE.Mesh(
     new THREE.CircleGeometry(0.13, 16),
     new THREE.MeshBasicMaterial({ color: 0x0c1a08, transparent: true, opacity: 0.45, depthWrite: false }),
   );
   blob.rotation.x = -Math.PI / 2;
   blob.renderOrder = 3;
-  scene.add(blob);
+  movers.add(blob);
   const marker = new THREE.Mesh(
     new THREE.RingGeometry(0.34, 0.5, 28),
     new THREE.MeshBasicMaterial({ color: 0xf4cf2a, transparent: true, opacity: 0.8, depthWrite: false }),
@@ -144,21 +149,44 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   marker.position.y = 0.03;
   marker.renderOrder = 3;
   marker.visible = false;
-  scene.add(marker);
+  movers.add(marker);
 
+  const effects = matchEffects();
+  movers.add(effects.group);
   const sfx = new Sfx();
-  let cheer = 0;
+  const soft = canvasTexture(128, 128, (c) => {
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 63);
+    g.addColorStop(0, "#061503");
+    g.addColorStop(0.43, "#061503b8");
+    g.addColorStop(1, "#06150300");
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  });
+  const contact = [rigs.player, rigs.rival].map(() => {
+    const shadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false, opacity: 0.56 }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.scale.set(1.4, 0.98, 1);
+    movers.add(shadow);
+    return shadow;
+  });
   const game = new Game(rigs, {
     onState: (s) => {
-      stadium.setScore({ federer: s.labels.federer, nadal: s.labels.nadal, serving: "nadal" });
+      stadium.setScore(s);
       opts.onGameState(s);
     },
     onCall: (c) => opts.onCall(c),
     onSound: (name, volume) => {
-      if (game?.mode === "match") sfx.play(name, volume);
-    },
-    onCheer: (amount) => {
-      cheer = Math.max(cheer, amount);
+      if (name === "bounce") effects.bounce(game.ball.p);
+      const { x, z } = game.ball.p;
+      const right = camera.matrixWorld.elements;
+      const width = view === "home" ? 23 : 11;
+      const pan = THREE.MathUtils.clamp((x * right[0] + z * right[2]) / width, -0.82, 0.82);
+      const distance =
+        view === "home" ? 0.53 : THREE.MathUtils.clamp((K.ARENA_Z - z) / (2 * K.ARENA_Z), 0, 1);
+      sfx.play(name, volume, pan, distance);
     },
   });
 
@@ -173,46 +201,103 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   let flight = 1;
   let flightDur = 1.8;
   let flightLift = 0;
+  const focusFrom = new THREE.Vector3(),
+    focusTo = new THREE.Vector3();
+  function groundFocus(state: CamState, out: THREE.Vector3) {
+    const distance = state.pos.y / Math.tan(-state.pitch);
+    return out.set(
+      state.pos.x + distance * Math.sin(state.yaw),
+      0,
+      state.pos.z + distance * Math.cos(state.yaw),
+    );
+  }
   const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
   const vA = new THREE.Vector3();
   const vB = new THREE.Vector3();
   const vT = new THREE.Vector3();
   let elapsed = 0;
+  const startAngle = 0.94;
+  let angle = startAngle,
+    orbit = angle,
+    tilt = 0.61,
+    elevation = tilt;
+  let drag: { id: number; x: number; y: number; angle: number; tilt: number } | null = null;
 
   const computeGoal = (out: CamState) => {
     const aspect = width / height;
+    if (view === "home") {
+      const mobile = (width < 760 && height > 480) || (aspect <= 0.9 && height > 540);
+      const extra = Math.max(0, Math.sin(tilt) - Math.sin(0.61)) * 36;
+      const span = mobile
+        ? Math.max(54 / aspect, (37 + extra) / 0.356)
+        : Math.max(52 / (aspect * 0.63), 40.5 + extra);
+      const dist = 108;
+      out.tan = span / (2 * dist);
+      out.ox = mobile ? 0 : -0.15;
+      out.oy = mobile ? 0.074 : 0.019;
+      const a =
+        angle + (cache || opts.reducedMotion ? 0 : 0.014 * pointer.sx + 0.009 * Math.sin(elapsed * 0.49));
+      out.pos.set(
+        -3.65 + Math.sin(a) * dist * Math.cos(tilt),
+        2.2 + dist * Math.sin(tilt),
+        -3.8 + Math.cos(a) * dist * Math.cos(tilt),
+      );
+      out.yaw = Math.PI + a;
+      out.pitch = -tilt;
+      return;
+    }
+    if (view !== "play") {
+      const right = insets.right,
+        bottom = insets.bottom;
+      const def = sets[view];
+      const pitch = def.el + (opts.reducedMotion ? 0 : 0.021 * pointer.sy);
+      const a = def.az + (opts.reducedMotion ? 0 : 0.032 * pointer.sx + 0.006 * Math.sin(elapsed * 0.4));
+      const span =
+        def.span *
+        Math.max(1 / (aspect * (1 - right)), (view === "volunteering" ? 1.03 : 0.93) / (1 - bottom));
+      out.pos.set(
+        48 * Math.sin(a) * Math.cos(pitch),
+        def.height + 48 * Math.sin(pitch),
+        48 * Math.cos(a) * Math.cos(pitch),
+      );
+      out.pitch = -pitch;
+      out.yaw = Math.PI + a;
+      out.tan = span / 96;
+      out.ox = right / 2;
+      out.oy = bottom / 2 - 0.022;
+      return;
+    }
     const def = POSES[view];
     const k = THREE.MathUtils.smoothstep(aspect, 0.7, 1.15);
     const landTan =
-      Math.tan(THREE.MathUtils.degToRad(def.land.fov) / 2) *
-      THREE.MathUtils.clamp(1.6 / aspect, 1, 1.4);
+      Math.tan(THREE.MathUtils.degToRad(def.land.fov) / 2) * THREE.MathUtils.clamp(1.6 / aspect, 1, 1.4);
     const portTan =
-      Math.tan(THREE.MathUtils.degToRad(def.port.fov) / 2) *
-      THREE.MathUtils.clamp(0.46 / aspect, 0.82, 1.12);
+      Math.tan(THREE.MathUtils.degToRad(def.port.fov) / 2) * THREE.MathUtils.clamp(0.46 / aspect, 0.82, 1.12);
     vA.fromArray(def.port.pos).lerp(vB.fromArray(def.land.pos), k);
     out.pos.copy(vA);
     vT.fromArray(def.port.target).lerp(vB.fromArray(def.land.target), k);
     out.tan = portTan + (landTan - portTan) * k;
 
-    if (view === "play") {
-      const follow = k > 0.5 ? 0.32 : 0.22;
-      out.pos.x += game.nadal.x * follow;
-      vT.x += game.nadal.x * follow * 0.8 + game.ball.p.x * 0.04;
+    {
+      const follow = cache ? 0 : k > 0.5 ? 0.32 : 0.22;
+      out.pos.x += game.player.x * follow;
+      if (!cache) {
+        const retreat = Math.max(0, game.player.z - 12.6);
+        out.pos.z += retreat * 0.88;
+        vT.z += retreat * 0.66;
+      }
+      vT.x += game.player.x * follow * 0.8 + (cache ? 0 : game.ball.p.x * 0.04);
     }
-    if (!opts.reducedMotion) {
-      const sway = view === "play" ? 0.03 : 0.12;
+    if (!opts.reducedMotion && !cache) {
+      const sway = 0.03;
       out.pos.x += Math.sin(elapsed * 0.21) * sway;
       out.pos.y += Math.sin(elapsed * 0.17 + 1.3) * sway * 0.5;
     }
     vB.copy(vT).sub(out.pos);
     out.yaw = Math.atan2(vB.x, vB.z);
     out.pitch = Math.atan2(vB.y, Math.hypot(vB.x, vB.z));
-    if (view !== "play" && !coarse) {
-      out.yaw -= pointer.sx * 0.022;
-      out.pitch += pointer.sy * 0.012;
-    }
-    out.ox = insets.right / 2;
-    out.oy = insets.bottom / 2;
+
+    out.ox = out.oy = 0;
   };
 
   const applyCamera = (s: CamState) => {
@@ -242,6 +327,9 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const updateCamera = (dt: number) => {
     pointer.sx += (pointer.x - pointer.sx) * Math.min(1, dt * 3);
     pointer.sy += (pointer.y - pointer.sy) * Math.min(1, dt * 3);
+    const damp = opts.reducedMotion || cache ? 1 : 1 - Math.exp(-dt * 12);
+    angle = Math.abs(orbit - angle) < 0.001 ? orbit : angle + (orbit - angle) * damp;
+    tilt = Math.abs(elevation - tilt) < 0.001 ? elevation : tilt + (elevation - tilt) * damp;
     computeGoal(goal);
     if (flight < 1) {
       flight = Math.min(1, flight + dt / flightDur);
@@ -251,32 +339,52 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       cur.yaw = lerpAngle(from.yaw, goal.yaw, e);
       cur.pitch = from.pitch + (goal.pitch - from.pitch) * e;
       cur.tan = from.tan + (goal.tan - from.tan) * e;
+      if (view === "play" || view === "home") {
+        const focus = vA.lerpVectors(focusFrom, groundFocus(goal, focusTo), e);
+        const radius = cur.pos.y / Math.tan(-cur.pitch);
+        cur.pos.x = focus.x - radius * Math.sin(cur.yaw);
+        cur.pos.z = focus.z - radius * Math.cos(cur.yaw);
+      }
       cur.ox = from.ox + (goal.ox - from.ox) * e;
       cur.oy = from.oy + (goal.oy - from.oy) * e;
     } else {
-      // Settled: ease the screen offset, track everything else directly.
-      const ox = cur.ox + (goal.ox - cur.ox) * Math.min(1, dt * 5);
-      const oy = cur.oy + (goal.oy - cur.oy) * Math.min(1, dt * 5);
       copyState(cur, goal);
-      cur.ox = ox;
-      cur.oy = oy;
     }
     applyCamera(cur);
   };
 
   const setView = (v: ViewId, instant = false) => {
     if (v === view && !instant) return;
+    const switchRoom = ![view, v].every((id) => id === "play" || id === "home");
     view = v;
-    if (instant || opts.reducedMotion) {
+    sfx.setActive(v === "home");
+    areas.show(v);
+    if (v === "play" && !seating) {
+      seating = stadium.eastStand();
+      stadium.group.add(seating);
+    }
+    drag = null;
+    canvas.style.cursor = view === "home" ? "grab" : "";
+    if (instant || opts.reducedMotion || switchRoom || cache) {
+      if (!instant && !opts.reducedMotion) {
+        canvas.animate(
+          [
+            { opacity: 0, transform: "scale(1.07)" },
+            { opacity: 1, transform: "scale(1)" },
+          ],
+          { duration: 650, easing: "cubic-bezier(.22,.68,.24,1)" },
+        );
+      }
       computeGoal(goal);
       copyState(cur, goal);
       flight = 1;
       return;
     }
     copyState(from, cur);
+    groundFocus(from, focusFrom);
     computeGoal(goal);
     const dist = from.pos.distanceTo(goal.pos);
-    flightDur = THREE.MathUtils.clamp(1.3 + dist / 38, 1.4, 2.4);
+    flightDur = THREE.MathUtils.clamp(0.72 + dist / 95, 0.85, 1.48);
     flightLift = Math.min(1.6, dist * 0.05);
     flight = 0;
   };
@@ -285,7 +393,8 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const pickAt = (clientX: number, clientY: number) => {
-    const kind = view === "software" ? "monitor" : view === "volunteering" ? "photo" : null;
+    const kind =
+      view === "software" ? "monitor" : view === "volunteering" ? "photo" : view === "music" ? "stage" : null;
     if (!kind) return null;
     const r = canvas.getBoundingClientRect();
     ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
@@ -295,21 +404,38 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       false,
     );
     if (!hits.length) return null;
-    return hits[0].object.userData as { kind: "monitor" | "photo"; index: number };
+    return hits[0].object.userData as { kind: Pick; index: number };
   };
   let downAt: { x: number; y: number } | null = null;
   const onPointerMove = (e: PointerEvent) => {
     pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
     pointer.y = -((e.clientY / window.innerHeight) * 2 - 1);
+    if (view === "home") {
+      if (drag && drag.id === e.pointerId) {
+        orbit = drag.angle - ((e.clientX - drag.x) * 6) / Math.min(width, height);
+        elevation = THREE.MathUtils.clamp(drag.tilt + (e.clientY - drag.y) * 0.004, 0.26, 1.32);
+      }
+      return;
+    }
     if (e.pointerType !== "mouse") return;
     const hit = e.target === canvas ? pickAt(e.clientX, e.clientY) : null;
     areas.setHover(hit?.kind ?? null, hit?.index ?? -1);
     canvas.style.cursor = hit ? "pointer" : "";
   };
   const onPointerDown = (e: PointerEvent) => {
+    if (view === "home") {
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, angle: orbit, tilt: elevation };
+      canvas.setPointerCapture(e.pointerId);
+      canvas.style.cursor = "grabbing";
+      return;
+    }
     downAt = { x: e.clientX, y: e.clientY };
   };
   const onPointerUp = (e: PointerEvent) => {
+    if (drag?.id === e.pointerId) {
+      drag = null;
+      canvas.style.cursor = "grab";
+    }
     if (!downAt) return;
     const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
     downAt = null;
@@ -320,6 +446,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   window.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerdown", onPointerDown);
   canvas.addEventListener("pointerup", onPointerUp);
+  canvas.addEventListener("pointercancel", onPointerUp);
 
   // ── Resize ─────────────────────────────────────────────────────────────
   const resize = () => {
@@ -341,10 +468,36 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const frame = () => {
     const dt = Math.min(clock.getDelta(), 0.1);
     elapsed += dt;
-    game.update(dt);
-    areas.update(dt, elapsed);
+    const inside = areas.group.visible;
+    stadium.group.visible = !inside;
+    movers.visible = !inside;
+    if (inside) areas.update(dt, opts.reducedMotion ? 0 : elapsed);
+    else {
+      if ((!opts.reducedMotion || view === "play" || !ready) && !game.paused) {
+        const steps = Math.max(1, Math.ceil(dt * 60));
+        for (let i = 0; i < steps; i++) game.update(dt / steps);
+      }
+      stadium.update(opts.reducedMotion ? 0 : elapsed, cache || opts.reducedMotion ? null : game.ball.p, dt);
+    }
+    contact.forEach((shadow, i) => {
+      const a = i ? game.rival : game.player;
+      a.rig.root.scale.setScalar(view === "home" ? 1.11 : K.PLAYER_SCALE);
+      if (cache) {
+        shadow.scale.set(1.06, 1.79, 1);
+        shadow.rotation.z = 1.025;
+        shadow.material.opacity = 0.62;
+      }
+      shadow.visible = !inside;
+      shadow.position.set(a.x + (cache ? 0.34 : 0), 0.024, a.z + (cache ? 0.21 : 0));
+    });
+    ball.scale.setScalar(view === "home" ? 1.6 : 1.05);
 
     const b = game.ball;
+    effects.group.visible = view === "play" && !opts.reducedMotion;
+    if (effects.group.visible) effects.update(dt, b, camera);
+    backdrop.visible = view === "play" && flight > 0.76;
+    if (seating) seating.visible = backdrop.visible;
+    stadium.border.visible = !backdrop.visible;
     ball.position.copy(b.p);
     blob.position.set(b.p.x, 0.02, b.p.z);
     const hgt = Math.max(0, b.p.y - K.BALL_R);
@@ -357,12 +510,10 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       marker.scale.setScalar(1 + 0.12 * Math.sin(elapsed * 9));
     }
 
-    cheer = Math.max(0, cheer - dt * 0.38);
-    stadium.crowd.uTime.value = opts.reducedMotion ? 0 : elapsed;
-    stadium.crowd.uCheer.value = opts.reducedMotion ? 0 : Math.min(1, cheer * 1.6);
-
     updateCamera(dt);
-    renderer.render(scene, camera);
+    if (cache && !inside && flight === 1) {
+      cache.render(scene, camera, stadium.group, movers);
+    } else renderer.render(scene, camera);
     if (!ready) {
       ready = true;
       opts.onReady();
@@ -371,8 +522,10 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   renderer.setAnimationLoop(frame);
   const onVisibility = () => {
     if (document.hidden) {
+      sfx.setActive(false);
       renderer.setAnimationLoop(null);
     } else {
+      sfx.setActive(view === "home" || (view === "play" && !game.paused && game.phase !== "idle"));
       clock.getDelta();
       renderer.setAnimationLoop(frame);
     }
@@ -380,6 +533,10 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   document.addEventListener("visibilitychange", onVisibility);
 
   return {
+    reset: () => {
+      orbit = startAngle + Math.round((angle - startAngle) / (Math.PI * 2)) * Math.PI * 2;
+      elevation = 0.61;
+    },
     setView,
     setInsets: (right, bottom) => {
       insets.right = right;
@@ -396,15 +553,27 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       window.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointerup", onPointerUp);
+      canvas.removeEventListener("pointercancel", onPointerUp);
       ro.disconnect();
+      effects.dispose();
       sfx.dispose();
       stadium.dispose();
       areas.dispose();
-      rigs.nadal.dispose();
-      rigs.federer.dispose();
+      rigs.player.dispose();
+      rigs.rival.dispose();
+      contact.forEach((m) => {
+        m.material.dispose();
+        m.geometry.dispose();
+      });
+      soft.dispose();
+      ball.material.dispose();
+      blob.material.dispose();
+      marker.material.dispose();
+      sun.shadow.dispose();
       ball.geometry.dispose();
       blob.geometry.dispose();
       marker.geometry.dispose();
+      cache?.dispose();
       renderer.dispose();
     },
   };

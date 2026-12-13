@@ -6,9 +6,9 @@ import { usePathname, useRouter } from "next/navigation";
 import type { ViewId } from "./three/constants";
 import type { WorldHandle } from "./three/world";
 import type { Call, GameSnapshot } from "./three/game";
-import { RELEASES, STACK, TIMELINE, VOL_PHOTOS } from "./content";
+import { RELEASES, TIMELINE, VOL_PHOTOS } from "./content";
 import { useYouTube } from "./useYouTube";
-import HomeHud from "./ui/HomeHud";
+import HomeHud, { Crest, HomeTools } from "./ui/HomeHud";
 import Panel from "./ui/Panel";
 import MusicPanel from "./ui/MusicPanel";
 import SoftwarePanel from "./ui/SoftwarePanel";
@@ -48,8 +48,10 @@ export default function Experience() {
   const [photoIdx, setPhotoIdx] = useState(0);
   const [photoHold, setPhotoHold] = useState(0);
   const [expanded, setExpanded] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(true);
   const music = useYouTube();
+  const toggleMusic = useRef(music.toggle);
+  toggleMusic.current = music.toggle;
   const viewRef = useRef(view);
   viewRef.current = view;
 
@@ -65,11 +67,11 @@ export default function Experience() {
         const small = window.innerWidth < 820;
         handle = createWorld(canvas, {
           monitors: TIMELINE.map((t) => ({ year: t.year, role: t.role, co: t.co })),
-          stack: STACK.map((s) => s.label.toUpperCase()),
           photos: VOL_PHOTOS.map((p) => photoUrl(p.src, small ? 828 : 1200)),
           reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
           onPick: (kind, index) => {
-            if (kind === "monitor") setRoleIdx(index);
+            if (kind === "stage") toggleMusic.current();
+            else if (kind === "monitor") setRoleIdx(index);
             else {
               setPhotoIdx(index);
               setPhotoHold((n) => n + 1);
@@ -106,7 +108,6 @@ export default function Experience() {
       world.game.setMode("match");
     } else if (lastView.current === "play" || lastView.current === null) {
       world.game.setMode("demo");
-      world.sfx.setAmbience(false);
     }
     lastView.current = view;
     setExpanded(false);
@@ -118,17 +119,17 @@ export default function Experience() {
     const apply = () => {
       const w = window.innerWidth;
       const area = view === "music" || view === "software" || view === "volunteering";
-      const home = view === "home";
+
       if (window.innerHeight <= 480) {
         // Phone held sideways: the panel is on the right.
-        world.setInsets(area ? 0.56 : 0, home ? 0.24 : 0);
+        world.setInsets(area ? 0.56 : 0, 0);
       } else if (w < 860) {
         // Phone upright: the panel is a bottom sheet.
-        world.setInsets(0, area ? 0.56 : home ? 0.42 : 0);
+        world.setInsets(0, area ? 0.56 : 0);
       } else if (area) {
         world.setInsets((Math.min(560, Math.max(400, w * 0.42)) + 24) / w, 0);
       } else {
-        world.setInsets(0, home ? 0.2 : 0);
+        world.setInsets(0, 0);
       }
     };
     apply();
@@ -139,6 +140,7 @@ export default function Experience() {
   // Mirror UI state into the scene.
   const track = RELEASES[music.index];
   useEffect(() => {
+    if (view !== "music" && !music.playing) return;
     world?.setMusic({
       playing: music.playing,
       index: music.index,
@@ -147,7 +149,7 @@ export default function Experience() {
       videoId: track.id,
       total: RELEASES.length,
     });
-  }, [world, music.playing, music.index, track]);
+  }, [world, music.playing, music.index, track, view]);
   useEffect(() => world?.setMonitor(roleIdx), [world, roleIdx]);
   useEffect(() => world?.setPhoto(photoIdx), [world, photoIdx]);
   useEffect(() => world?.sfx.setMuted(muted), [world, muted]);
@@ -164,7 +166,7 @@ export default function Experience() {
 
   // The photographs change on their own until the visitor picks one.
   useEffect(() => {
-    if (view !== "volunteering") return;
+    if (view !== "volunteering" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const t = window.setInterval(
       () => setPhotoIdx((i) => (i + 1) % VOL_PHOTOS.length),
       photoHold ? 9000 : 4200,
@@ -190,19 +192,17 @@ export default function Experience() {
   return (
     <div className={`xp view-${view}${ready ? " is-ready" : ""}`}>
       <div className={`stage${failed ? " stage-fallback" : ""}`}>
+        {view === "home" && (!ready || failed) && <div className="poster" aria-hidden="true" />}
         <canvas ref={canvasRef} aria-hidden="true" />
       </div>
       <div className="shade" aria-hidden="true" />
 
       <header className="topbar">
         {view === "home" ? (
-          <div className="bug">
-            <span className="bug-live">Live</span>
-            <span className="bug-text">Centre Court</span>
-          </div>
+          <Crest />
         ) : (
           <Link href="/" className="back">
-            <span aria-hidden="true">◂</span> Centre Court
+            <span aria-hidden="true">←</span> Centre Court
           </Link>
         )}
         <div className="topbar-right">
@@ -216,12 +216,25 @@ export default function Experience() {
               <span className="chip-text">{track.title}</span>
             </Link>
           )}
-          {view === "play" && (
+          {view === "home" && (
+            <HomeTools
+              failed={failed}
+              muted={muted}
+              toggle={() => {
+                world?.sfx.unlock();
+                setMuted(!muted);
+              }}
+            />
+          )}
+          {view === "play" && !failed && (
             <button
               type="button"
               className="chip"
-              aria-pressed={muted}
-              onClick={() => setMuted((m) => !m)}
+              aria-pressed={!muted}
+              onClick={() => {
+                world?.sfx.unlock();
+                setMuted((m) => !m);
+              }}
             >
               Sound {muted ? "off" : "on"}
             </button>
@@ -229,26 +242,37 @@ export default function Experience() {
         </div>
       </header>
 
-      {view === "home" && <HomeHud />}
+      {view === "home" && <HomeHud failed={failed} reset={() => world?.reset()} />}
 
+      {!failed && area && (
+        <div className="pick-hint">
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            aria-hidden="true"
+          >
+            <path d="m7 7 13 5-6 2-2 6zM7 1v3M1 7h3m-1-4 2 2m6 0 2-2M5 11l-2 2" />
+          </svg>
+          {view === "music"
+            ? "Click the stage screen to " + (music.playing ? "pause" : "play")
+            : view === "software"
+              ? "Select a role on the computer"
+              : "Pick a print to see it up close"}
+        </div>
+      )}
       {area && (
-        <Panel
-          key={area}
-          title={AREA[area]}
-          expanded={expanded}
-          onToggle={() => setExpanded((e) => !e)}
-        >
+        <Panel key={area} title={AREA[area]} expanded={expanded} onToggle={() => setExpanded((e) => !e)}>
           {area === "music" && <MusicPanel music={music} />}
           {area === "software" && <SoftwarePanel selected={roleIdx} onSelect={setRoleIdx} />}
-          {area === "volunteering" && (
-            <VolunteeringPanel index={photoIdx} onSelect={pickPhoto} />
-          )}
+          {area === "volunteering" && <VolunteeringPanel index={photoIdx} onSelect={pickPhoto} />}
         </Panel>
       )}
 
-      {view === "play" && (
-        <MatchHud world={world} snap={snap} call={call} failed={failed} />
-      )}
+      {view === "play" && <MatchHud world={world} snap={snap} call={call} failed={failed} />}
 
       <div className="yt-host" aria-hidden="true">
         <div ref={music.hostRef} />

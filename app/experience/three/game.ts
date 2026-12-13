@@ -3,16 +3,17 @@ import * as K from "./constants";
 import { PlayerRig, type AnimName } from "./players";
 import { netHeightAt } from "./stadium";
 
-export type Who = "nadal" | "federer";
+export type Who = "player" | "rival";
 export type Mode = "demo" | "match";
 export type Phase = "idle" | "serve" | "toss" | "rally" | "point" | "over";
 export type Call = { title: string; sub: string; tone: "good" | "bad" | "neutral" };
-export type SoundName = "hit" | "serve" | "bounce" | "net" | "applause" | "gasp";
+export type SoundName = "hit" | "serve" | "bounce" | "net" | "applause";
 
 export type GameSnapshot = {
   mode: Mode;
   phase: Phase;
   points: Record<Who, number>;
+  games: Record<Who, number>;
   labels: Record<Who, string>;
   serveNo: 1 | 2;
   winner: Who | null;
@@ -22,7 +23,6 @@ export type GameListener = {
   onState: (s: GameSnapshot) => void;
   onCall: (c: Call | null) => void;
   onSound: (name: SoundName, volume: number) => void;
-  onCheer: (amount: number) => void;
 };
 
 type Plan = {
@@ -65,7 +65,7 @@ const gauss = () => {
   return (u - 2) * 1.73;
 };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const other = (w: Who): Who => (w === "nadal" ? "federer" : "nadal");
+const other = (w: Who): Who => (w === "player" ? "rival" : "player");
 
 export function pointLabels(p: number, c: number): [string, string] {
   if (p >= 3 && c >= 3) {
@@ -77,9 +77,10 @@ export function pointLabels(p: number, c: number): [string, string] {
 }
 
 export class Game {
+  paused = false;
   mode: Mode = "demo";
   phase: Phase = "idle";
-  points: Record<Who, number> = { nadal: 0, federer: 0 };
+  points: Record<Who, number> = { player: 0, rival: 0 };
   serveNo: 1 | 2 = 1;
   winner: Who | null = null;
   now = 0;
@@ -88,14 +89,14 @@ export class Game {
     p: new THREE.Vector3(0, 1, 12),
     v: new THREE.Vector3(),
     state: "held" as "held" | "toss" | "live" | "dead",
-    lastHit: "nadal" as Who,
+    lastHit: "player" as Who,
     bounces: 0,
     isServe: false,
     touched: false,
   };
   marker = { visible: false, x: 0, z: 0 };
-  nadal: Actor;
-  federer: Actor;
+  player: Actor;
+  rival: Actor;
 
   private input = { x: 0, y: 0 };
   /** Shots the CPU has hit this point. Long rallies make it miss more. */
@@ -104,7 +105,7 @@ export class Game {
   private serveReadyAt = 0;
   private tossAt = 0;
   private tossApexAt = 0;
-  private tossApexH = 3.2;
+  private tossApexH = 2.72;
   private serveHitAt = 0;
   private serveContactAt = 0;
   private swingBusyUntil = 0;
@@ -113,7 +114,7 @@ export class Game {
   private keepServeNo = false;
 
   constructor(
-    rigs: { nadal: PlayerRig; federer: PlayerRig },
+    rigs: { player: PlayerRig; rival: PlayerRig },
     private listener: GameListener,
   ) {
     const actor = (id: Who, rig: PlayerRig, face: 1 | -1): Actor => ({
@@ -133,8 +134,8 @@ export class Game {
       plan: null,
       reactAt: 0,
     });
-    this.nadal = actor("nadal", rigs.nadal, -1);
-    this.federer = actor("federer", rigs.federer, 1);
+    this.player = actor("player", rigs.player, -1);
+    this.rival = actor("rival", rigs.rival, 1);
     this.setMode("demo");
   }
 
@@ -142,28 +143,31 @@ export class Game {
 
   setMode(mode: Mode) {
     this.mode = mode;
-    this.points = { nadal: 0, federer: 0 };
+    this.paused = false;
+    this.keepServeNo = false;
+    this.contactTo = this.swingBusyUntil = 0;
+    this.points = { player: 0, rival: 0 };
     this.winner = null;
     this.serveNo = 1;
     this.listener.onCall(null);
     this.marker.visible = false;
     if (mode === "demo") {
-      this.nadal.cpu = true;
-      this.nadal.maxSpeed = 4.5;
-      this.federer.maxSpeed = 4.5;
-      this.federer.err = 1;
+      this.player.cpu = true;
+      this.player.maxSpeed = 4.5;
+      this.rival.maxSpeed = 4.5;
+      this.rival.err = 1;
       this.startPoint();
     } else {
       // Wait at the baseline until the visitor starts the game.
-      this.nadal.cpu = false;
-      this.nadal.maxSpeed = 6.8;
-      this.federer.maxSpeed = 4.1;
-      this.federer.err = 1.15;
+      this.player.cpu = false;
+      this.player.maxSpeed = 6.8;
+      this.rival.maxSpeed = 4.1;
+      this.rival.err = 1.15;
       this.phase = "idle";
       this.ball.state = "held";
-      this.nadal.plan = this.federer.plan = null;
-      this.nadal.rig.stop();
-      this.federer.rig.stop();
+      this.player.plan = this.rival.plan = null;
+      this.player.rig.stop();
+      this.rival.rig.stop();
       this.placeForServe();
     }
     this.emit();
@@ -171,7 +175,7 @@ export class Game {
 
   startMatch() {
     this.mode = "match";
-    this.points = { nadal: 0, federer: 0 };
+    this.points = { player: 0, rival: 0 };
     this.winner = null;
     this.serveNo = 1;
     this.listener.onCall(null);
@@ -185,11 +189,18 @@ export class Game {
     this.input.y = clamp(y, -1, 1);
   }
 
+  /** Predicted contact height, including the time taken to swing. */
+  get serveTiming() {
+    if (this.ball.state !== "toss") return 0;
+    const delta = this.tossApexAt - this.now - PlayerRig.contactTime("serveHit");
+    return clamp(1 - (0.5 * g * delta * delta) / 1.5, 0, 1);
+  }
+
   /** The single action button: toss, serve, or swing. */
   swing() {
-    if (this.mode !== "match" || this.nadal.cpu) return;
+    if (this.paused || this.mode !== "match" || this.player.cpu) return;
     if (this.phase === "serve") {
-      if (Math.hypot(this.nadal.x - this.nadal.goalX, this.nadal.z - this.nadal.goalZ) < 4.2) {
+      if (Math.hypot(this.player.x - this.player.goalX, this.player.z - this.player.goalZ) < 4.2) {
         this.beginToss();
       }
       return;
@@ -199,7 +210,7 @@ export class Game {
       return;
     }
     if (this.phase !== "rally" || this.now < this.swingBusyUntil) return;
-    const a = this.nadal;
+    const a = this.player;
     const b = this.ball;
     const near = a.z < 6 && b.bounces === 0;
     const speed = near ? 1.4 : 1;
@@ -215,12 +226,13 @@ export class Game {
   }
 
   snapshot(): GameSnapshot {
-    const [m, b] = pointLabels(this.points.nadal, this.points.federer);
+    const [m, b] = pointLabels(this.points.player, this.points.rival);
     return {
       mode: this.mode,
       phase: this.phase,
       points: { ...this.points },
-      labels: { nadal: m, federer: b },
+      games: { player: this.winner === "player" ? 9 : 8, rival: this.winner === "rival" ? 8 : 7 },
+      labels: this.winner ? { player: "", rival: "" } : { player: m, rival: b },
       serveNo: this.serveNo,
       winner: this.winner,
     };
@@ -233,17 +245,17 @@ export class Game {
   // ── Point flow ─────────────────────────────────────────────────────────
 
   private serveSide() {
-    const deuce = (this.points.nadal + this.points.federer) % 2 === 0;
-    // Where the server (Nadal) stands, as an x sign.
-    return (deuce ? 1 : -1) * -this.nadal.face;
+    const deuce = (this.points.player + this.points.rival) % 2 === 0;
+    // Where the server stands, as an x sign.
+    return (deuce ? 1 : -1) * -this.player.face;
   }
 
   private placeForServe() {
     const sx = this.serveSide();
-    this.nadal.goalX = sx * 1.2;
-    this.nadal.goalZ = K.HALF_LEN + 0.65;
-    this.federer.goalX = -sx * 3.1;
-    this.federer.goalZ = -(K.HALF_LEN + 0.9);
+    this.player.goalX = sx * 1.2;
+    this.player.goalZ = K.HALF_LEN + 0.65;
+    this.rival.goalX = -sx * 3.1;
+    this.rival.goalZ = -(K.HALF_LEN + 0.9);
   }
 
   private startPoint() {
@@ -252,7 +264,7 @@ export class Game {
     this.phase = "serve";
     this.ball.state = "held";
     this.ball.bounces = 0;
-    this.nadal.plan = this.federer.plan = null;
+    this.player.plan = this.rival.plan = null;
     this.cpuShots = 0;
     this.serveContactAt = 0;
     this.serveHitAt = 0;
@@ -267,23 +279,19 @@ export class Game {
     this.tossAt = this.now;
     this.serveContactAt = 0;
     this.serveHitAt = 0;
-    this.nadal.rig.play("toss");
+    this.player.rig.play("toss");
     this.emit();
   }
 
   private serveHit() {
-    this.nadal.rig.play("serveHit");
+    this.player.rig.play("serveHit");
     this.serveContactAt = this.now + PlayerRig.contactTime("serveHit");
   }
 
   private launch(tx: number, tz: number, T: number, clearNet: boolean) {
     const b = this.ball;
     for (let i = 0; i < 14; i++) {
-      b.v.set(
-        (tx - b.p.x) / T,
-        (K.BALL_R - b.p.y + 0.5 * g * T * T) / T,
-        (tz - b.p.z) / T,
-      );
+      b.v.set((tx - b.p.x) / T, (K.BALL_R - b.p.y + 0.5 * g * T * T) / T, (tz - b.p.z) / T);
       if (!clearNet) break;
       const tn = -b.p.z / b.v.z;
       if (tn <= 0 || tn >= T) break;
@@ -311,13 +319,14 @@ export class Game {
       this.launch(tx, tz, T, q > 0.3);
     }
     b.state = "live";
+    a.rig.contact(b.p);
     b.lastHit = a.id;
     b.bounces = 0;
     b.isServe = true;
     b.touched = false;
     this.phase = "rally";
     this.listener.onSound("serve", 0.9);
-    this.planFor(a.id === "nadal" ? this.federer : this.nadal);
+    this.planFor(a.id === "player" ? this.rival : this.player);
     this.emit();
   }
 
@@ -345,33 +354,34 @@ export class Game {
     b.state = "dead";
     this.marker.visible = false;
     this.points[who]++;
-    this.nadal.plan = this.federer.plan = null;
-    const { nadal, federer } = this.points;
+    this.player.plan = this.rival.plan = null;
+    const { player, rival } = this.points;
     let sub: string;
     let won: Who | null = null;
-    if (nadal >= 4 && nadal - federer >= 2) won = "nadal";
-    else if (federer >= 4 && federer - nadal >= 2) won = "federer";
-    if (won) sub = `Game, ${won === "nadal" ? "Nadal" : "Federer"}`;
-    else if (nadal >= 3 && federer >= 3) {
-      sub = nadal === federer ? "Deuce" : `Advantage ${nadal > federer ? "Nadal" : "Federer"}`;
+    if (player >= 4 && player - rival >= 2) won = "player";
+    else if (rival >= 4 && rival - player >= 2) won = "rival";
+    if (won) sub = `Game, ${won === "player" ? "You" : "CPU"}`;
+    else if (player >= 3 && rival >= 3) {
+      sub = player === rival ? "Deuce" : `Advantage ${player > rival ? "You" : "CPU"}`;
     } else {
       const names = ["Love", "15", "30", "40"];
-      sub = nadal === federer ? `${names[nadal]} all` : `${names[nadal]} – ${names[federer]}`;
+      sub = player === rival ? `${names[player]} all` : `${names[player]} – ${names[rival]}`;
     }
-    if (close && this.mode === "match" && who === "federer") sub = "Hawk-Eye confirms the call";
+    if (close && this.mode === "match" && who === "rival") sub = "Hawk-Eye confirms the call";
+    this.player.rig.react(who === "player");
+    this.rival.rig.react(who === "rival");
     this.winner = won;
     this.phase = "point";
     this.nextAt = this.now + (won ? 3.2 : 2.7);
-    const tone = this.mode === "demo" ? "neutral" : who === "nadal" ? "good" : "bad";
+    const tone = this.mode === "demo" ? "neutral" : who === "player" ? "good" : "bad";
     this.listener.onCall({ title, sub, tone });
-    this.listener.onCheer(won ? 1 : 0.7);
     this.listener.onSound("applause", won ? 1 : 0.7);
     this.emit();
   }
 
   private landingOk(x: number, z: number): { ok: boolean; reason: string } {
     const b = this.ball;
-    const targetSide = b.lastHit === "nadal" ? -1 : 1;
+    const targetSide = b.lastHit === "player" ? -1 : 1;
     if (Math.sign(z) !== targetSide) return { ok: false, reason: "NET" };
     const r = K.BALL_R;
     if (b.isServe) {
@@ -463,9 +473,9 @@ export class Game {
   }
 
   private cpuShot(a: Actor, stretch: number) {
-    const o = a.id === "nadal" ? this.federer : this.nadal;
+    const o = a.id === "player" ? this.rival : this.player;
     const vsHuman = !o.cpu;
-    // Now and then, go for the lines. Against a visitor, Federer plays with more
+    // Now and then, go for the lines. Against a visitor, CPU plays with more
     // margin and more loop, which gives time to reach the ball.
     const bold = Math.random() < (vsHuman ? 0.1 : 0.3);
     const wide = vsHuman ? (bold ? 3.2 : 2.7) : bold ? 3.85 : 3.45;
@@ -473,12 +483,11 @@ export class Game {
     if (Math.random() < 0.62) tx = (o.x >= 0 ? -1 : 1) * rnd(1.6, wide);
     else tx = rnd(-2.4, 2.4);
     let depth = rnd(7.6, bold ? 11.3 : 10.9);
-    const T =
-      (bold ? rnd(0.9, 1.06) : rnd(1.2, 1.48)) + stretch * 0.25 + (vsHuman ? 0.3 : 0);
+    const T = (bold ? rnd(0.9, 1.06) : rnd(1.12, 1.36)) + stretch * 0.25 + (vsHuman ? 0.34 : 0);
     const sigma = (0.6 + stretch * 1.0 + (bold ? 0.1 : 0)) * a.err;
     tx += gauss() * sigma;
     depth += gauss() * sigma * 1.2;
-    // Against a visitor, Federer makes unforced errors, more as the rally gets long.
+    // Against a visitor, CPU makes unforced errors, more as the rally gets long.
     const n = this.cpuShots++;
     const miss = vsHuman ? 0.06 + Math.min(0.14, n * 0.012) + stretch * 0.08 : 0;
     const roll = Math.random();
@@ -487,15 +496,12 @@ export class Game {
       if (Math.random() < 0.55) depth = rnd(K.HALF_LEN + 0.35, K.HALF_LEN + 1.5);
       else tx = (tx >= 0 ? 1 : -1) * rnd(K.SINGLES_W + 0.3, K.SINGLES_W + 1.1);
       this.launch(tx, a.face * depth, T, true);
-    } else if (
-      roll < miss ||
-      Math.random() < 0.012 * a.err + stretch * 0.06 + (bold ? 0.02 : 0)
-    ) {
+    } else if (roll < miss || Math.random() < 0.012 * a.err + stretch * 0.06 + (bold ? 0.02 : 0)) {
       this.launch(tx, a.face * 1.2, 0.75, false);
     } else {
       this.launch(tx, a.face * depth, T, true);
     }
-    this.struck(a, 0.55 + stretch * 0.1);
+    this.struck(a, 0.7 - stretch * 0.1);
   }
 
   private humanShot(a: Actor, q: number) {
@@ -524,6 +530,7 @@ export class Game {
 
   private struck(a: Actor, volume: number) {
     const b = this.ball;
+    a.rig.contact(b.p);
     b.lastHit = a.id;
     b.bounces = 0;
     b.isServe = false;
@@ -531,7 +538,7 @@ export class Game {
     b.state = "live";
     a.plan = null;
     this.listener.onSound("hit", volume);
-    this.planFor(a.id === "nadal" ? this.federer : this.nadal);
+    this.planFor(a.id === "player" ? this.rival : this.player);
   }
 
   private canHit(a: Actor) {
@@ -553,27 +560,30 @@ export class Game {
     const now = this.now;
     const b = this.ball;
 
-    if (this.phase === "serve" && this.nadal.cpu) {
+    if (this.phase === "serve" && this.player.cpu) {
       const ready =
-        Math.hypot(this.nadal.x - this.nadal.goalX, this.nadal.z - this.nadal.goalZ) < 0.3 &&
-        Math.hypot(this.federer.x - this.federer.goalX, this.federer.z - this.federer.goalZ) < 0.6;
+        Math.hypot(this.player.x - this.player.goalX, this.player.z - this.player.goalZ) < 0.3 &&
+        Math.hypot(this.rival.x - this.rival.goalX, this.rival.z - this.rival.goalZ) < 0.6;
       if (now > this.serveReadyAt && (ready || now > this.serveReadyAt + 2.5)) this.beginToss();
     }
 
     if (this.phase === "toss") {
-      const a = this.nadal;
+      const a = this.player;
       if (b.state === "held" && now >= this.tossAt + 0.3) {
         a.rig.offHandPosition(b.p);
-        b.p.y = Math.max(b.p.y, 1.7);
-        b.p.x = a.x + (a.lefty ? -0.12 : 0.12) * a.face;
-        b.p.z = a.z + a.face * 0.42;
+        // Release from the palm and drift across the shoulder to the strike
+        // point, instead of snapping the ball to a fixed toss position.
         const vy = Math.sqrt(2 * g * (this.tossApexH - b.p.y));
-        b.v.set(0, vy, a.face * 0.12);
+        const rise = vy / g;
+        b.v.set(
+          (a.x + (a.lefty ? 0.194 : -0.194) * a.face - b.p.x) / rise,
+          vy,
+          (a.z + a.face * 0.39 - b.p.z) / rise,
+        );
         b.state = "toss";
         this.tossApexAt = now + vy / g;
         if (a.cpu) {
-          this.serveHitAt =
-            this.tossApexAt - PlayerRig.contactTime("serveHit") + rnd(0.0, 0.07);
+          this.serveHitAt = this.tossApexAt - PlayerRig.contactTime("serveHit") + rnd(0.0, 0.07);
         }
       }
       if (b.state === "toss") {
@@ -599,7 +609,7 @@ export class Game {
       this.listener.onCall(null);
       if (this.winner) {
         if (this.mode === "demo") {
-          this.points = { nadal: 0, federer: 0 };
+          this.points = { player: 0, rival: 0 };
           this.winner = null;
           this.startPoint();
         } else {
@@ -611,13 +621,13 @@ export class Game {
       }
     }
 
-    this.updateActor(this.nadal, dt);
-    this.updateActor(this.federer, dt);
+    this.updateActor(this.player, dt);
+    this.updateActor(this.rival, dt);
 
     // The visitor's swing meets the ball inside the contact window. An early
     // swing waits for the ball to arrive, so that timing is forgiving.
-    if (!this.nadal.cpu && now >= this.contactFrom && now <= this.contactTo && this.canHit(this.nadal)) {
-      const a = this.nadal;
+    if (!this.player.cpu && now >= this.contactFrom && now <= this.contactTo && this.canHit(this.player)) {
+      const a = this.player;
       const dx = b.p.x - a.x;
       const dz = b.p.z - a.z - a.face * 0.25;
       const arrived = dz * -a.face >= -0.3;
@@ -639,11 +649,19 @@ export class Game {
     const h = dt / steps;
     for (let i = 0; i < steps; i++) this.stepBall(h);
 
-    this.nadal.rig.update(dt, this.nadal.x, this.nadal.z, this.nadal.vx, this.nadal.vz, this.nadal.face, b.p);
-    this.federer.rig.update(dt, this.federer.x, this.federer.z, this.federer.vx, this.federer.vz, this.federer.face, b.p);
+    this.player.rig.update(
+      dt,
+      this.player.x,
+      this.player.z,
+      this.player.vx,
+      this.player.vz,
+      this.player.face,
+      b.p,
+    );
+    this.rival.rig.update(dt, this.rival.x, this.rival.z, this.rival.vx, this.rival.vz, this.rival.face, b.p);
     if (b.state === "held") {
-      this.nadal.rig.root.updateMatrixWorld(true);
-      this.nadal.rig.offHandPosition(b.p);
+      this.player.rig.root.updateMatrixWorld(true);
+      this.player.rig.offHandPosition(b.p);
       b.v.set(0, 0, 0);
     }
   }
@@ -675,11 +693,16 @@ export class Game {
         if (human && this.phase === "serve") {
           // The server may shuffle along the baseline before the toss.
           const sx = this.serveSide();
-          a.goalX = clamp(a.goalX + this.input.x * 3 * dt, Math.min(sx * 0.35, sx * 3.9), Math.max(sx * 0.35, sx * 3.9));
+          a.goalX = clamp(
+            a.goalX + this.input.x * 3 * dt,
+            Math.min(sx * 0.35, sx * 3.9),
+            Math.max(sx * 0.35, sx * 3.9),
+          );
           gx = a.goalX;
         }
       }
-      if (this.phase === "toss" && a.id === "nadal") top = 0;
+      if (this.phase === "toss" && a.id === "player") top = 0;
+      if (this.phase === "point" && this.nextAt - this.now > 1.75) top = 0;
       const dx = gx - a.x;
       const dz = gz - a.z;
       const d = Math.hypot(dx, dz);
@@ -694,9 +717,9 @@ export class Game {
     a.vz += (wantZ - a.vz) * k;
     a.x += a.vx * dt;
     a.z += a.vz * dt;
-    a.x = clamp(a.x, -K.ARENA_X + 0.7, K.ARENA_X - 0.7);
+    a.x = clamp(a.x, -K.ARENA_X + 2.35, K.ARENA_X - 2.35);
     const zMin = 0.9;
-    const zMax = K.ARENA_Z - 0.8;
+    const zMax = K.ARENA_Z - 1.6;
     if (a.face < 0) a.z = clamp(a.z, zMin, zMax);
     else a.z = clamp(a.z, -zMax, -zMin);
 
@@ -799,11 +822,12 @@ export class Game {
         if (b.isServe) {
           this.fault(res.reason === "NET" ? "Net" : res.reason);
         } else {
-          const margin = Math.max(
-            Math.abs(b.p.x) - K.SINGLES_W,
-            Math.abs(b.p.z) - K.HALF_LEN,
+          const margin = Math.max(Math.abs(b.p.x) - K.SINGLES_W, Math.abs(b.p.z) - K.HALF_LEN);
+          this.award(
+            other(b.lastHit),
+            res.reason,
+            res.reason !== "NET" && margin < 0.3 && b.lastHit === "player",
           );
-          this.award(other(b.lastHit), res.reason, res.reason !== "NET" && margin < 0.3 && b.lastHit === "nadal");
         }
       }
     } else if (b.bounces === 2) {
