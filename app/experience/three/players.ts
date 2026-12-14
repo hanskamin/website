@@ -165,7 +165,9 @@ export class PlayerRig {
     const { body, hips, head, legs, arms, racquet } = this.model;
     const h = this.hand;
     this.root.position.set(x, 0, z);
-    this.root.rotation.y = face < 0 ? pi : 0;
+    // Replay restores quaternions. Keep yaw first so a half-turn stays
+    // on the Y axis, and reset the full orientation on each live update.
+    this.root.rotation.set(0, face < 0 ? pi : 0, 0, "YXZ");
     this.time += dt;
     this.serving = damp(this.serving, waiting ? 1 : 0, 9, dt);
     if (!this.onContact) this.age += dt * this.rate;

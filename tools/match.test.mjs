@@ -255,8 +255,20 @@ test("the replay keeps the impact pose and restores the live point", () => {
     recorder.restore();
     expect(rigs.rival.model.racquet.position.distanceTo(live)).toBeLessThan(0.00001);
     expect(game.snapshot()).toEqual(state);
-    for (let i = 0; i < 110; i++) game.update(1 / 60);
+    // Check the actual facing direction on the first live update and on
+    // the next serve. Equivalent rotations can have different Euler angles.
+    const expectFacingNet = () => {
+      expect(rigs.player.root.getWorldDirection(new Vector3()).z).toBeCloseTo(-1);
+      expect(rigs.rival.root.getWorldDirection(new Vector3()).z).toBeCloseTo(1);
+    };
+    game.update(1 / 60);
+    expectFacingNet();
+    for (let i = 1; i < 110; i++) {
+      game.update(1 / 60);
+      if (recorder.show(camera, ball)) recorder.restore();
+    }
     expect(game.phase).toBe("serve");
+    expectFacingNet();
     expect(recorder.show(camera, ball)).toBe(false);
     ball.geometry.dispose();
     ball.material.dispose();
