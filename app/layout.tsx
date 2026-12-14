@@ -13,6 +13,12 @@ const sans = localFont({
   ],
 });
 
+const matchSerif = localFont({
+  variable: "--match-serif",
+  src: "./fonts/serif.woff2",
+  preload: false,
+});
+
 export const metadata: Metadata = {
   title: { default: "Hans Kamin", template: "%s · Hans Kamin" },
   description: "Hans Kamin -- musician, tennis player, software engineer. Live from Centre Court.",
@@ -31,7 +37,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={sans.variable}>
+    <html lang="en" className={`${sans.variable} ${matchSerif.variable}`}>
       <body>
         <Experience />
         {children}

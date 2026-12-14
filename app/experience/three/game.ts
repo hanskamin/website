@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import * as K from "./constants";
-import { PlayerRig, type AnimName } from "./players";
+import { PlayerRig, type Stroke } from "./players";
 import { netHeightAt } from "./stadium";
 
 export type Who = "player" | "rival";
 export type Mode = "demo" | "match";
 export type Phase = "idle" | "serve" | "toss" | "rally" | "point" | "over";
-export type Call = { title: string; sub: string; tone: "good" | "bad" | "neutral" };
+export type Call = { replay?: boolean; title: string; sub: string; tone: "good" | "bad" | "neutral" };
 export type SoundName = "hit" | "serve" | "bounce" | "net" | "applause";
 
 export type GameSnapshot = {
@@ -22,14 +22,14 @@ export type GameSnapshot = {
 export type GameListener = {
   onState: (s: GameSnapshot) => void;
   onCall: (c: Call | null) => void;
-  onSound: (name: SoundName, volume: number) => void;
+  onSound: (name: SoundName, volume: number, stroke?: Stroke) => void;
 };
 
 type Plan = {
   tc: number;
   sx: number;
   sz: number;
-  side: "fh" | "bh";
+  side: Stroke;
   swung: boolean;
   /** How much of the available running time the shot needs. Above 1: out of reach. */
   effort: number;
@@ -51,6 +51,7 @@ type Actor = {
   goalZ: number;
   plan: Plan | null;
   reactAt: number;
+  attacking: boolean;
 };
 
 const E = 0.72;
@@ -94,6 +95,12 @@ export class Game {
     isServe: false,
     touched: false,
   };
+  // Extra downward acceleration from topspin, in metres per second squared.
+  private spin = 0;
+  private stroke: Stroke = "fh";
+  private lastStroke: Stroke | null = null;
+  private contactAt = 0;
+  private queuedToss = false;
   marker = { visible: false, x: 0, z: 0 };
   player: Actor;
   rival: Actor;
@@ -133,6 +140,7 @@ export class Game {
       goalZ: -face * 13,
       plan: null,
       reactAt: 0,
+      attacking: false,
     });
     this.player = actor("player", rigs.player, -1);
     this.rival = actor("rival", rigs.rival, 1);
@@ -200,9 +208,9 @@ export class Game {
   swing() {
     if (this.paused || this.mode !== "match" || this.player.cpu) return;
     if (this.phase === "serve") {
-      if (Math.hypot(this.player.x - this.player.goalX, this.player.z - this.player.goalZ) < 4.2) {
-        this.beginToss();
-      }
+      // Queue a toss if the server is still walking back from the net.
+      this.queuedToss = true;
+      if (this.readyToServe()) this.beginToss();
       return;
     }
     if (this.phase === "toss") {
@@ -210,19 +218,44 @@ export class Game {
       return;
     }
     if (this.phase !== "rally" || this.now < this.swingBusyUntil) return;
+    if (this.ball.lastHit === "player") return;
+    const { stroke, time } = this.intercept();
+    this.stroke = stroke;
+    const volley = stroke === "fhVolley" || stroke === "bhVolley";
+    const windup = PlayerRig.contactTime(stroke);
+    const duration = clamp(time, windup * 0.53, windup * 1.25);
+    this.player.rig.play(stroke, windup / duration);
+    this.contactAt = this.now + duration;
+    this.contactFrom = this.now + (volley ? 0.025 : stroke === "smash" ? 0.066 : 0.054);
+    this.contactTo = this.now + (volley ? 0.295 : 0.43);
+    this.swingBusyUntil = this.now + (volley ? 0.34 : 0.51);
+  }
+
+  private readyToServe() {
     const a = this.player;
-    const b = this.ball;
-    const near = a.z < 6 && b.bounces === 0;
-    const speed = near ? 1.4 : 1;
-    const racketSide = a.lefty ? a.face : -a.face;
-    // Choose the stroke from where the ball will be, not where it is.
-    const lead = clamp(Math.abs(b.p.z - a.z) / Math.max(4, Math.abs(b.v.z)), 0, 0.5);
-    const bx = b.p.x + b.v.x * lead;
-    const side: AnimName = Math.sign(bx - a.x || racketSide) === racketSide ? "fh" : "bh";
-    a.rig.play(side, speed);
-    this.contactFrom = this.now + 0.08 / speed;
-    this.contactTo = this.now + 0.42 / speed;
-    this.swingBusyUntil = this.now + 0.52 / speed;
+    return Math.hypot(a.x - a.goalX, a.z - a.goalZ) < 0.34 && a.z > K.HALF_LEN;
+  }
+
+  /** Predict a first-flight intercept relative to the moving player. */
+  private intercept() {
+    const a = this.player,
+      b = this.ball;
+    const time = clamp((a.z - 0.48 - b.p.z) / Math.max(1, b.v.z - a.vz), 0, 2.5);
+    const height = b.p.y + time * (b.v.y - 0.5 * (g + this.spin) * time);
+    const dx = b.p.x - a.x + time * (b.v.x - a.vx);
+    const fh = dx <= 0;
+    const front = a.z + time * a.vz < K.SERVICE_Z + 1.15;
+    const air = b.bounces === 0 && !b.isServe && height > K.BALL_R;
+    let stroke: Stroke = fh ? "fh" : "bh";
+    if (air && height >= 1.82) stroke = "smash";
+    else if (air && front) stroke = fh ? "fhVolley" : "bhVolley";
+    return { stroke, time };
+  }
+
+  get shotHint() {
+    if (this.phase !== "rally" || this.ball.lastHit === "player") return "Swing";
+    const { stroke } = this.intercept();
+    return stroke === "smash" ? "Smash" : stroke === "fhVolley" || stroke === "bhVolley" ? "Volley" : "Swing";
   }
 
   snapshot(): GameSnapshot {
@@ -262,6 +295,10 @@ export class Game {
     if (!this.keepServeNo) this.serveNo = 1;
     this.keepServeNo = false;
     this.phase = "serve";
+    this.queuedToss = false;
+    this.lastStroke = null;
+    this.player.attacking = this.rival.attacking = false;
+    this.contactTo = this.swingBusyUntil = this.spin = 0;
     this.ball.state = "held";
     this.ball.bounces = 0;
     this.player.plan = this.rival.plan = null;
@@ -276,6 +313,7 @@ export class Game {
 
   private beginToss() {
     this.phase = "toss";
+    this.queuedToss = false;
     this.tossAt = this.now;
     this.serveContactAt = 0;
     this.serveHitAt = 0;
@@ -288,16 +326,18 @@ export class Game {
     this.serveContactAt = this.now + PlayerRig.contactTime("serveHit");
   }
 
-  private launch(tx: number, tz: number, T: number, clearNet: boolean) {
+  private launch(tx: number, tz: number, T: number, clearNet: boolean, spin = 0) {
+    this.spin = spin;
+    const gravity = g + spin;
     const b = this.ball;
     for (let i = 0; i < 14; i++) {
-      b.v.set((tx - b.p.x) / T, (K.BALL_R - b.p.y + 0.5 * g * T * T) / T, (tz - b.p.z) / T);
+      b.v.set((tx - b.p.x) / T, (K.BALL_R - b.p.y + 0.5 * gravity * T * T) / T, (tz - b.p.z) / T);
       if (!clearNet) break;
       const tn = -b.p.z / b.v.z;
       if (tn <= 0 || tn >= T) break;
-      const yn = b.p.y + b.v.y * tn - 0.5 * g * tn * tn;
+      const yn = b.p.y + b.v.y * tn - 0.5 * gravity * tn * tn;
       const xn = b.p.x + b.v.x * tn;
-      if (yn > netHeightAt(xn) + K.BALL_R + 0.16) break;
+      if (yn > netHeightAt(xn) + K.BALL_R + 0.09) break;
       T += 0.06;
     }
   }
@@ -315,8 +355,8 @@ export class Game {
       tx = box * clamp(tx * box, 0.4, 3.75);
       tx += gauss() * sigma;
       const tz = a.face * (K.SERVICE_Z - 1.0 + gauss() * sigma * 1.1);
-      const T = (second ? 0.82 : 0.58) + (1 - q) * 0.24;
-      this.launch(tx, tz, T, q > 0.3);
+      const T = (second ? 0.58 : 0.363) + (1 - q) * 0.232;
+      this.launch(tx, tz, T, q > 0.3, second ? 5.3 : 4.2);
     }
     b.state = "live";
     a.rig.contact(b.p);
@@ -351,6 +391,12 @@ export class Game {
 
   private award(who: Who, title: string, close = false) {
     const b = this.ball;
+    const replay = title === "WINNER" || title === "ACE";
+    if (title === "WINNER" && who === b.lastHit) {
+      if (this.lastStroke === "smash") title = "SMASH";
+      else if (this.lastStroke === "fhVolley" || this.lastStroke === "bhVolley") title = "VOLLEY WINNER";
+      else if (this.lastStroke === "bh") title = "BACKHAND WINNER";
+    }
     b.state = "dead";
     this.marker.visible = false;
     this.points[who]++;
@@ -360,9 +406,9 @@ export class Game {
     let won: Who | null = null;
     if (player >= 4 && player - rival >= 2) won = "player";
     else if (rival >= 4 && rival - player >= 2) won = "rival";
-    if (won) sub = `Game, ${won === "player" ? "You" : "CPU"}`;
+    if (won) sub = won === "player" ? "Game, set and match" : "Eight games all";
     else if (player >= 3 && rival >= 3) {
-      sub = player === rival ? "Deuce" : `Advantage ${player > rival ? "You" : "CPU"}`;
+      sub = player === rival ? "Deuce" : `Advantage ${player > rival ? "You" : "Rival"}`;
     } else {
       const names = ["Love", "15", "30", "40"];
       sub = player === rival ? `${names[player]} all` : `${names[player]} – ${names[rival]}`;
@@ -374,7 +420,7 @@ export class Game {
     this.phase = "point";
     this.nextAt = this.now + (won ? 3.2 : 2.7);
     const tone = this.mode === "demo" ? "neutral" : who === "player" ? "good" : "bad";
-    this.listener.onCall({ title, sub, tone });
+    this.listener.onCall({ title, sub, tone, replay });
     this.listener.onSound("applause", won ? 1 : 0.7);
     this.emit();
   }
@@ -402,29 +448,34 @@ export class Game {
    * @param atZ the depth at which the receiver wants to make contact
    */
   private predict(atZ?: number) {
+    const gravity = g + this.spin;
     const b = this.ball;
-    const disc = b.v.y * b.v.y + 2 * g * (b.p.y - K.BALL_R);
+    const disc = b.v.y * b.v.y + 2 * gravity * (b.p.y - K.BALL_R);
     if (disc < 0) return null;
-    const t = (b.v.y + Math.sqrt(disc)) / g;
+    const t = (b.v.y + Math.sqrt(disc)) / gravity;
     let net = false;
     if (b.v.z !== 0) {
       const tn = -b.p.z / b.v.z;
       if (tn > 0 && tn < t) {
-        const yn = b.p.y + b.v.y * tn - 0.5 * g * tn * tn;
+        const yn = b.p.y + b.v.y * tn - 0.5 * gravity * tn * tn;
         const xn = b.p.x + b.v.x * tn;
-        if (Math.abs(xn) < K.NET_POST_X && yn < netHeightAt(xn) + K.BALL_R * 0.6) net = true;
+        if (
+          Math.abs(xn) < (this.mode === "match" ? K.SINGLES_W + 0.914 : K.NET_POST_X) &&
+          yn < netHeightAt(xn) + K.BALL_R * 0.6
+        )
+          net = true;
       }
     }
     const bx = b.p.x + b.v.x * t;
     const bz = b.p.z + b.v.z * t;
-    const vy = -(b.v.y - g * t) * E;
+    const vy = -(b.v.y - gravity * t) * E;
     const vx = b.v.x * F;
     const vz = b.v.z * F;
     // Meet the ball where the receiver stands if it gets there at a playable
     // height. If not, move to it before the second bounce.
     const apex = vy / g;
     let tauMax = Math.max(0.14, apex * 1.7);
-    const limit = K.ARENA_Z - 1.3;
+    const limit = (this.mode === "match" ? K.MATCH_Z : K.ARENA_Z) - 1.3;
     if (Math.abs(vz) > 0.01) tauMax = Math.min(tauMax, Math.max(0.1, (limit - Math.abs(bz)) / Math.abs(vz)));
     let tau = apex * 1.05;
     if (atZ !== undefined && Math.abs(vz) > 0.5) tau = (atZ - bz) / vz;
@@ -442,7 +493,8 @@ export class Game {
 
   private planFor(a: Actor) {
     a.plan = null;
-    const pr = this.predict(a.z + a.face * 0.25);
+    a.rig.splitStep();
+    let pr = this.predict(a.z + a.face * 0.46);
     const human = !a.cpu;
     if (human) this.marker.visible = false;
     if (!pr || pr.net) return;
@@ -455,26 +507,81 @@ export class Game {
     }
     if (!this.landingOk(pr.bx, pr.bz).ok) return;
     const racketSide = a.lefty ? a.face : -a.face;
+    const b = this.ball;
+    // An opponent who has followed a short ball in can cut off the reply.
+    const t = (a.z + 0.52 * a.face - b.p.z) / b.v.z;
+    const height = b.p.y + b.v.y * t - 0.5 * (g + this.spin) * t * t;
+    const volley = a.attacking && !b.isServe && t > 0.12 && t < pr.t && height < 2.75;
+    if (volley) {
+      pr.cx = b.p.x + b.v.x * t;
+      pr.cz = a.z + 0.52 * a.face;
+      pr.tc = t;
+    } else {
+      a.attacking = false;
+      // Take short balls on the rise and follow them to the net.
+      if (!b.isServe && Math.abs(pr.bz) < K.SERVICE_Z) {
+        const early = this.predict(pr.bz - a.face * 3.15);
+        if (early) pr = early;
+      }
+    }
+    const smash = volley && height >= 1.82;
     const fhX = pr.cx - racketSide * 0.8;
     const bhX = pr.cx + racketSide * 0.65;
     const useFh = Math.abs(fhX - a.x) - 0.5 < Math.abs(bhX - a.x);
     const react = this.ball.isServe ? rnd(0.26, 0.36) : rnd(0.16, 0.28);
-    const sx = clamp(useFh ? fhX : bhX, -K.ARENA_X + 0.8, K.ARENA_X - 0.8);
-    const sz = pr.cz - a.face * 0.25;
+    const sx = clamp(
+      smash ? pr.cx - racketSide * 0.21 : useFh ? fhX : bhX,
+      -K.ARENA_X + 0.8,
+      K.ARENA_X - 0.8,
+    );
+    const sz = pr.cz - a.face * 0.46;
     a.plan = {
       tc: this.now + pr.tc,
       sx,
       sz,
-      side: useFh ? "fh" : "bh",
+      side: smash ? "smash" : volley ? (useFh ? "fhVolley" : "bhVolley") : useFh ? "fh" : "bh",
       swung: false,
       effort: Math.hypot(sx - a.x, sz - a.z) / (Math.max(0.2, pr.tc - react) * a.maxSpeed),
     };
     a.reactAt = this.now + react;
   }
 
-  private cpuShot(a: Actor, stretch: number) {
+  private cpuShot(a: Actor, stretch: number, stroke: Stroke) {
+    this.stroke = stroke;
     const o = a.id === "player" ? this.rival : this.player;
     const vsHuman = !o.cpu;
+    const air = stroke !== "fh" && stroke !== "bh";
+    if (air) {
+      this.launch(
+        (o.x > 0 ? -1 : 1) * rnd(1.8, 3.6),
+        a.face * rnd(6, 10),
+        stroke === "smash" ? 0.5 : 0.68,
+        true,
+      );
+      this.struck(a, 0.78);
+      return;
+    }
+    if (!this.ball.isServe && Math.abs(a.z) < 9.3 && stretch < 0.98) a.attacking = true;
+    if (vsHuman) {
+      const approaching = o.z < 7.2 || (o.vz < -3.1 && o.z < 9.9);
+      if (approaching) {
+        // Mix a dipping pass with a defensive lob. The player can back up
+        // for the overhead or step in and block the pass before the bounce.
+        const lob = Math.random() < 0.27 + 0.19 * stretch;
+        const cross = o.x > 0.6 ? -1 : o.x < -0.6 ? 1 : Math.random() < 0.5 ? -1 : 1;
+        const tx = lob
+          ? clamp(o.x + gauss() * 0.85, -3.1, 3.1)
+          : Math.random() < 0.39
+            ? rnd(-1.45, 1.45)
+            : cross * rnd(1.5, 3.75);
+        const depth = lob ? rnd(7.1, 10.6) : rnd(7.6, 10.8);
+        const distance = Math.abs(a.face * depth - this.ball.p.z);
+        const flight = lob ? rnd(1.42, 1.66) : clamp(distance / 20, 0.76, 1.22) + stretch * 0.14;
+        this.launch(tx, a.face * depth, flight, true, lob ? 0 : 1.24);
+        this.struck(a, lob ? 0.56 : 0.83);
+        return;
+      }
+    }
     // Now and then, go for the lines. Against a visitor, CPU plays with more
     // margin and more loop, which gives time to reach the ball.
     const bold = Math.random() < (vsHuman ? 0.1 : 0.3);
@@ -483,7 +590,7 @@ export class Game {
     if (Math.random() < 0.62) tx = (o.x >= 0 ? -1 : 1) * rnd(1.6, wide);
     else tx = rnd(-2.4, 2.4);
     let depth = rnd(7.6, bold ? 11.3 : 10.9);
-    const T = (bold ? rnd(0.9, 1.06) : rnd(1.12, 1.36)) + stretch * 0.25 + (vsHuman ? 0.34 : 0);
+    const T = (bold ? rnd(0.87, 1.06) : rnd(1.1, 1.3)) + stretch * 0.17 + (vsHuman ? 0.15 : 0);
     const sigma = (0.6 + stretch * 1.0 + (bold ? 0.1 : 0)) * a.err;
     tx += gauss() * sigma;
     depth += gauss() * sigma * 1.2;
@@ -508,14 +615,29 @@ export class Game {
     const b = this.ball;
     const ix = this.input.x;
     const iy = this.input.y;
-    const volley = b.bounces === 0 && a.z < 6.5;
+    const overhead = this.stroke === "smash";
+    const volley = this.stroke === "fhVolley" || this.stroke === "bhVolley";
+    if (volley || overhead) {
+      const high = clamp((b.p.y - 0.65) / 1.2, 0, 1);
+      const drop = !overhead && iy < -0.32;
+      const side = Math.abs(ix) > 0.18 ? ix : this.rival.x > 0 ? -1 : 1;
+      const spray = 0.1 + (1 - q) * 0.92;
+      const tx = side * (drop ? 3.38 : overhead ? 3.08 : 2.85 + high * 0.55) + gauss() * spray;
+      const depth = (overhead ? 8.6 : drop ? 3.2 : iy > 0.3 ? 10.18 : 7.45) + gauss() * spray * 1.25;
+      const pace = overhead ? 31 + q * 9 : drop ? 7.6 : 14 + high * 8 + q * 3;
+      const flight = clamp((Math.max(1, depth) + a.z) / pace, overhead ? 0.265 : 0.38, 1.2);
+      this.launch(tx, -depth, flight, true);
+      this.struck(a, overhead ? 1 : drop ? 0.38 : 0.5 + high * 0.23);
+      return;
+    }
+    if (this.rival.attacking && iy < -0.3) {
+      this.launch(ix * 2.48, -10.2, 1.92, true);
+      this.struck(a, 0.55);
+      return;
+    }
     let tx = Math.abs(ix) < 0.15 ? clamp(b.p.x * 0.35 + gauss() * 0.5, -2.5, 2.5) : ix * 3.15;
     let depth = iy > 0.3 ? 10.4 : iy < -0.3 ? 5.0 : 9.0;
-    let T = 1.0 + (1 - q) * 0.45 - (iy > 0.3 ? 0.08 : 0) + (iy < -0.3 ? 0.14 : 0);
-    if (volley) {
-      T = 0.8;
-      depth = iy < -0.3 ? 4.2 : 8.4;
-    }
+    const T = 1.0 + (1 - q) * 0.45 - (iy > 0.3 ? 0.08 : 0) + (iy < -0.3 ? 0.14 : 0);
     // A clean hit is accurate. A stretched one sprays.
     const sigma = 0.18 + (1 - q) * 0.85 + (Math.abs(ix) > 0.6 ? 0.06 : 0) + (iy > 0.3 ? 0.12 : 0);
     tx += gauss() * sigma;
@@ -523,7 +645,7 @@ export class Game {
     if (Math.random() < Math.max(0, 0.5 - q) * 0.5) {
       this.launch(tx, a.face * 1.2, 0.7, false);
     } else {
-      this.launch(tx, a.face * Math.max(1.5, depth), T, true);
+      this.launch(tx, a.face * Math.max(1.5, depth), T, true, this.stroke === "fh" ? 3.2 : 1.72);
     }
     this.struck(a, 0.6 + q * 0.3);
   }
@@ -531,13 +653,14 @@ export class Game {
   private struck(a: Actor, volume: number) {
     const b = this.ball;
     a.rig.contact(b.p);
+    this.lastStroke = this.stroke;
     b.lastHit = a.id;
     b.bounces = 0;
     b.isServe = false;
     b.touched = true;
     b.state = "live";
     a.plan = null;
-    this.listener.onSound("hit", volume);
+    this.listener.onSound("hit", volume, this.stroke);
     this.planFor(a.id === "player" ? this.rival : this.player);
   }
 
@@ -560,6 +683,7 @@ export class Game {
     const now = this.now;
     const b = this.ball;
 
+    if (this.phase === "serve" && this.queuedToss && this.readyToServe()) this.beginToss();
     if (this.phase === "serve" && this.player.cpu) {
       const ready =
         Math.hypot(this.player.x - this.player.goalX, this.player.z - this.player.goalZ) < 0.3 &&
@@ -629,15 +753,40 @@ export class Game {
     if (!this.player.cpu && now >= this.contactFrom && now <= this.contactTo && this.canHit(this.player)) {
       const a = this.player;
       const dx = b.p.x - a.x;
-      const dz = b.p.z - a.z - a.face * 0.25;
-      const arrived = dz * -a.face >= -0.3;
+      const front = (b.p.z - a.z) * a.face;
+      const overhead = b.bounces === 0 && b.p.y >= 1.82;
+      const volley = !overhead && b.bounces === 0 && a.z < K.SERVICE_Z + 1.15;
+      const reach = overhead ? Math.max(0.43, 1.07 - Math.max(0, b.p.y - 2.29) * 1.13) : volley ? 1.3 : 1.42;
+      const leftOfShoulder = (dx + 0.16) * 0.78;
+      const highStretch = overhead && Math.hypot(leftOfShoulder, b.p.y - 1.68, front - 0.28) > 1.2;
+      const arrived = front <= (overhead ? 0.33 : volley ? 0.69 : 0.54);
       const last = now + dt > this.contactTo;
-      if (Math.abs(dx) < 1.8 && Math.abs(dz) < 1.55 && b.p.y < 2.9 && (arrived || last)) {
-        // Full quality anywhere inside a comfortable hitting zone.
-        const offX = Math.max(0, Math.abs(dx) - 1.1) / 0.7;
-        const offZ = Math.max(0, Math.abs(dz) - 0.8) / 0.75;
-        let q = clamp(1 - Math.max(offX, offZ), 0, 1);
-        if (b.p.y < 0.22 || b.p.y > 2.2) q *= 0.75;
+      if (
+        !highStretch &&
+        Math.abs(dx) < reach &&
+        front > -0.37 &&
+        front < 1.02 &&
+        b.p.y < (overhead ? 2.84 : 2.23) &&
+        (arrived || last)
+      ) {
+        const fh = dx <= 0;
+        const actual: Stroke = overhead
+          ? "smash"
+          : volley
+            ? fh
+              ? "fhVolley"
+              : "bhVolley"
+            : fh
+              ? "fh"
+              : "bh";
+        // If a ball dips or bounces during preparation, play the actual lie.
+        if (actual !== this.stroke) a.rig.play(actual);
+        this.stroke = actual;
+        const offX = Math.max(0, Math.abs(dx) - reach * 0.72) / (reach * 0.28);
+        const offZ = Math.max(0, Math.abs(front - 0.46) - 0.32) / 0.58;
+        const timing = clamp(Math.abs(now - this.contactAt) - 0.055, 0, 0.26);
+        let q = clamp(1 - Math.max(offX, offZ) - timing * 1.7, 0, 1);
+        if (b.p.y < 0.22 || b.p.y > 2.72) q *= 0.72;
         this.contactTo = 0;
         this.marker.visible = false;
         this.humanShot(a, q);
@@ -657,6 +806,7 @@ export class Game {
       this.player.vz,
       this.player.face,
       b.p,
+      this.phase === "serve" || this.phase === "idle",
     );
     this.rival.rig.update(dt, this.rival.x, this.rival.z, this.rival.vx, this.rival.vz, this.rival.face, b.p);
     if (b.state === "held") {
@@ -674,8 +824,9 @@ export class Game {
     const free = human && this.phase === "rally";
 
     if (free) {
-      wantX = this.input.x * a.maxSpeed;
-      wantZ = -this.input.y * a.maxSpeed;
+      const norm = Math.max(1, Math.hypot(this.input.x, this.input.y));
+      wantX = (this.input.x * a.maxSpeed) / norm;
+      wantZ = (-this.input.y * a.maxSpeed) / norm;
     } else {
       let gx = a.goalX;
       let gz = a.goalZ;
@@ -684,10 +835,10 @@ export class Game {
         gx = a.plan.sx;
         gz = a.plan.sz;
       } else if (this.phase === "rally") {
-        // Recover toward the middle of the baseline.
+        // Recover to the baseline or close in behind an approach shot.
         gx = clamp(this.ball.p.x * 0.18, -1.5, 1.5);
-        gz = -a.face * (K.HALF_LEN + 1.3);
-        top = a.maxSpeed * 0.6;
+        gz = -a.face * (a.attacking ? 3.76 : K.HALF_LEN + 1.3);
+        top = a.maxSpeed * (a.attacking ? 1 : 0.6);
       } else {
         top = 3.4;
         if (human && this.phase === "serve") {
@@ -712,17 +863,27 @@ export class Game {
         wantZ = (dz / d) * sp;
       }
     }
-    const k = Math.min(1, dt * 11);
+    const braking = wantX * a.vx + wantZ * a.vz <= 0;
+    const k = 1 - Math.exp(-dt * (braking ? 16 : a.lefty ? 11 : 13));
     a.vx += (wantX - a.vx) * k;
     a.vz += (wantZ - a.vz) * k;
+    const lastX = a.x,
+      lastZ = a.z;
     a.x += a.vx * dt;
     a.z += a.vz * dt;
-    a.x = clamp(a.x, -K.ARENA_X + 2.35, K.ARENA_X - 2.35);
+    // Leave clearance for the chair and the bags on the east sideline.
+    const east =
+      this.mode === "match" && Math.abs(a.z) < 4.6 ? (Math.abs(a.z) < 1.8 ? 5.54 : 6.34) : K.ARENA_X - 2.35;
+    a.x = clamp(a.x, -K.ARENA_X + 2.35, east);
     const zMin = 0.9;
-    const zMax = K.ARENA_Z - 1.6;
+    const zMax = this.mode === "match" ? K.MATCH_Z - 2.6 : K.ARENA_Z - 1.6;
     if (a.face < 0) a.z = clamp(a.z, zMin, zMax);
     else a.z = clamp(a.z, -zMax, -zMin);
 
+    if (dt > 0) {
+      a.vx = (a.x - lastX) / dt;
+      a.vz = (a.z - lastZ) / dt;
+    }
     const plan = a.plan;
     if (plan) {
       if (!plan.swung && now >= plan.tc - PlayerRig.contactTime(plan.side)) {
@@ -732,10 +893,12 @@ export class Game {
       if (now >= plan.tc) {
         const d = Math.hypot(a.x - plan.sx, a.z - plan.sz);
         a.plan = null;
-        if (d <= REACH && this.canHit(a)) {
+        const lateral = Math.abs(a.x - this.ball.p.x);
+        const limit = plan.side === "smash" ? 0.8 : plan.side === "bh" ? 1.14 : 1.4;
+        if (d <= REACH && lateral < limit && this.canHit(a)) {
           // A ball that makes the player run hard is returned with less control.
           const forced = Math.max(0, plan.effort - 0.45) * 1.5;
-          this.cpuShot(a, clamp(d / REACH + forced, 0, 1.3));
+          this.cpuShot(a, clamp(d / REACH + forced, 0, 1.3), plan.side);
         }
       }
     }
@@ -747,8 +910,10 @@ export class Game {
     const pz = b.p.z;
     const py = b.p.y;
     const px = b.p.x;
-    b.v.y -= g * h;
+    const gravity = g + this.spin;
     b.p.addScaledVector(b.v, h);
+    b.p.y -= 0.5 * gravity * h * h;
+    b.v.y -= gravity * h;
     if (b.state === "toss") return;
 
     // Net.
@@ -756,7 +921,10 @@ export class Game {
       const f = pz / (pz - b.p.z);
       const xc = px + (b.p.x - px) * f;
       const yc = py + (b.p.y - py) * f;
-      if (Math.abs(xc) < K.NET_POST_X && yc < netHeightAt(xc) + K.BALL_R * 0.6) {
+      if (
+        Math.abs(xc) < (this.mode === "match" ? K.SINGLES_W + 0.914 : K.NET_POST_X) &&
+        yc < netHeightAt(xc) + K.BALL_R * 0.6
+      ) {
         b.p.set(xc, yc, pz > 0 ? 0.09 : -0.09);
         b.v.z *= -0.12;
         b.v.x *= 0.4;
@@ -772,6 +940,7 @@ export class Game {
     // Grass.
     if (b.p.y < K.BALL_R && b.v.y < 0) {
       b.p.y = K.BALL_R;
+      this.spin = 0;
       const speed = -b.v.y;
       if (b.state === "live") this.onBounce();
       if (speed > 1.2) this.listener.onSound("bounce", clamp(speed / 9, 0.15, 0.7));
@@ -789,8 +958,8 @@ export class Game {
     }
 
     // Backstop.
-    const lx = K.ARENA_X - K.BALL_R;
-    const lz = K.ARENA_Z - K.BALL_R;
+    const lx = (this.mode === "match" ? K.MATCH_X : K.ARENA_X) - K.BALL_R;
+    const lz = (this.mode === "match" ? K.MATCH_Z : K.ARENA_Z) - K.BALL_R;
     let wall = false;
     if (Math.abs(b.p.x) > lx) {
       b.p.x = Math.sign(b.p.x) * lx;

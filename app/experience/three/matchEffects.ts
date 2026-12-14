@@ -52,29 +52,48 @@ export function matchEffects() {
   const across = new THREE.Vector3(),
     sight = new THREE.Vector3();
   let active = false;
-  const impact = new THREE.Mesh(
-    new THREE.RingGeometry(0.8, 1, 48),
-    new THREE.MeshBasicMaterial({ transparent: true, color: 0xeaff88, depthWrite: false }),
+  // A few short-lived clippings kick up along the path of the bounce.
+  const impact = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.011, 0.007, 0.03),
+    new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
+    14,
   );
-  impact.rotation.x = -Math.PI / 2;
+  const blade = new THREE.Object3D();
+  const movement = new THREE.Vector3();
+  impact.frustumCulled = false;
+  for (let i = 0; i < impact.count; i++)
+    impact.setColorAt(i, new THREE.Color([0x827049, 0x9c995d, 0xbda679, 0x6c793a][i % 4]));
   let age = 1;
 
   group.add(trail, impact);
   return {
     group,
-    bounce(p: THREE.Vector3) {
+    bounce(p: THREE.Vector3, velocity: THREE.Vector3) {
+      movement.set(velocity.x, 0, velocity.z).multiplyScalar(0.065);
       impact.position.set(p.x, 0.035, p.z);
       age = 0;
     },
     update(dt: number, ball: Game["ball"], camera: THREE.Camera) {
       age += dt;
       impact.visible = age < 0.32;
-      impact.material.opacity = Math.max(0, 1 - age / 0.32);
-      impact.scale.setScalar(0.15 + age * 1.6);
+      if (impact.visible) {
+        impact.material.opacity = Math.max(0, 1 - age / 0.32);
+        for (let i = 0; i < impact.count; i++) {
+          const a = i * 2.399;
+          blade.position
+            .set(Math.sin(a) * 0.76, 1.47 - 0.33 * Math.cos(a * 3) - 4.9 * age, 0.68 * Math.cos(a))
+            .add(movement)
+            .multiplyScalar(age);
+          blade.rotation.set(a * age * 3, a, 4 * age);
+          blade.updateMatrix();
+          impact.setMatrixAt(i, blade.matrix);
+        }
+        impact.instanceMatrix.needsUpdate = true;
+      }
       trail.visible = ball.state === "live";
       // Sample a short, fixed interval of flight even on a slow display.
       // Each pair of vertices is perpendicular to the camera and the path.
-      const spacing = 0.074 / count;
+      const spacing = 0.047 / count;
       if (!active || !trail.visible) points.forEach((p) => p.copy(ball.p));
       active = trail.visible;
       if (!active || dt <= 0) return;
@@ -90,13 +109,14 @@ export function matchEffects() {
       for (let i = 0; i < count; i++) {
         const p = points[i];
         across.subVectors(points[Math.min(i + 1, count - 1)], points[Math.max(i - 1, 0)]);
-        across.cross(sight.subVectors(p, camera.position)).setLength(0.072 * (1 - i / count));
+        across.cross(sight.subVectors(p, camera.position)).setLength(0.05 * (1 - i / count));
         positions.setXYZ(i * 2, p.x - across.x, p.y - across.y, p.z - across.z);
         positions.setXYZ(i * 2 + 1, p.x + across.x, p.y + across.y, p.z + across.z);
       }
       positions.needsUpdate = true;
     },
     dispose() {
+      impact.dispose();
       impact.geometry.dispose();
       impact.material.dispose();
       trail.geometry.dispose();

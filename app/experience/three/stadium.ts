@@ -71,18 +71,19 @@ function courtLines() {
   return mesh;
 }
 
-function net() {
+export function net(singles = false) {
+  const post = singles ? K.SINGLES_W + 0.914 : K.NET_POST_X;
   const group = new THREE.Group();
   const cell = canvasTexture(32, 32, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
     ctx.strokeStyle = "rgba(18,22,18,0.9)";
-    ctx.lineWidth = 3.3;
+    ctx.lineWidth = singles ? 2.5 : 3.3;
     ctx.strokeRect(0, 0, w, h);
   });
   cell.wrapS = cell.wrapT = THREE.RepeatWrapping;
-  cell.repeat.set(2 * K.NET_POST_X * 19, 18);
+  cell.repeat.set(2 * post * (singles ? 25 : 19), singles ? 23 : 18);
   const segs = 24;
-  const geo = new THREE.PlaneGeometry(2 * K.NET_POST_X, 1, segs, 1);
+  const geo = new THREE.PlaneGeometry(2 * post, 1, segs, 1);
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i);
@@ -104,8 +105,8 @@ function net() {
   // White tape along the top.
   const tapePos: number[] = [];
   for (let i = 0; i < segs; i++) {
-    const x0 = -K.NET_POST_X + (i / segs) * 2 * K.NET_POST_X;
-    const x1 = -K.NET_POST_X + ((i + 1) / segs) * 2 * K.NET_POST_X;
+    const x0 = -post + (i / segs) * 2 * post;
+    const x1 = -post + ((i + 1) / segs) * 2 * post;
     const y0 = netHeightAt(x0);
     const y1 = netHeightAt(x1);
     tapePos.push(x0, y0 - 0.068, 0, x1, y1 - 0.068, 0, x1, y1, 0, x0, y0 - 0.068, 0, x1, y1, 0, x0, y0, 0);
@@ -120,7 +121,16 @@ function net() {
 
   const b = new Builder();
   for (const s of [-1, 1]) {
-    b.cyl(0.085, 0.085, K.NET_POST_H + 0.02, 0x2a2a26, s * K.NET_POST_X, K.NET_POST_H / 2, 0);
+    if (singles) {
+      const x = s * post;
+      b.cyl(0.048, 0.054, 1.095, 0xac7943, x, 0.556, 0, undefined, 20);
+      b.cyl(0.088, 0.104, 0.085, 0x133629, x, 0.044, 0);
+      b.cyl(0.053, 0.055, 0.023, 0xc99c56, x, 1.092, 0);
+      b.sphere(0.046, 0xe0bc7d, x, 1.11, 0, [1, 0.52, 1]);
+      b.box(0.042, 0.15, 0.068, 0x584738, x + s * 0.049, 0.81, 0);
+      b.cyl(0.022, 0.022, 0.09, 0xbd9258, x + s * 0.061, 0.78, 0.061, [Math.PI / 2, 0, 0]);
+      b.box(0.016, 0.019, 0.214, 0xe4dbc7, x, 0.991, 0);
+    } else b.cyl(0.085, 0.085, K.NET_POST_H + 0.02, 0x2a2a26, s * post, K.NET_POST_H / 2, 0);
   }
   group.add(b.build());
   return group;

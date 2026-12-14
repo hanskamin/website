@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { athlete } from "./athlete";
 
-export type AnimName = "toss" | "serveHit" | "fh" | "bh";
+export type Stroke = "fh" | "bh" | "fhVolley" | "bhVolley" | "smash";
+export type AnimName = "toss" | "serveHit" | Stroke;
 const { clamp, smoothstep, lerp, damp } = THREE.MathUtils;
 const down = new THREE.Vector3(0, -1, 0),
+  forward = new THREE.Vector3(0, 0, 1),
   up = new THREE.Vector3(0, 1, 0);
 const vec = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const pi = Math.PI;
@@ -59,7 +61,15 @@ function curve(time: number, frames: Key[]) {
   return vec(value(1), value(2), value(3));
 }
 
-const strokeTime = { fh: 0.3, bh: 0.3, toss: 0.3, serveHit: 0.14 };
+const strokeTime = {
+  fh: 0.3,
+  bh: 0.3,
+  fhVolley: 0.126,
+  bhVolley: 0.126,
+  smash: 0.234,
+  toss: 0.3,
+  serveHit: 0.14,
+};
 export class PlayerRig {
   readonly root = new THREE.Group();
   readonly look: { lefty: boolean };
@@ -70,6 +80,8 @@ export class PlayerRig {
   private struck = false;
   private onContact = false;
   private action: AnimName | null = null;
+  private splitAt = -10;
+  private serving = 0;
   private reactionAt = -10;
   private wonPoint = false;
   private age = 0;
@@ -89,24 +101,35 @@ export class PlayerRig {
     this.hand = lefty ? 1 : -1;
     this.model = athlete(lefty);
     const { head, body, hips, arms, legs, racquet } = this.model;
-    this.root.add(body, head, hips, racquet);
+    this.root.add(body, head, hips, racquet, this.model.kit.mesh, this.model.palm, this.model.fingers);
     arms.forEach((a) => this.root.add(a.upper, a.lower));
     legs.forEach((l) => this.root.add(l.thigh, l.shin, l.shoe));
   }
   static contactTime(name: AnimName, speed = 1) {
     return strokeTime[name] / speed;
   }
+  splitStep() {
+    this.splitAt = this.time;
+  }
+  fitClothing() {
+    this.model.kit.fit(this.model.hips, this.model.legs);
+  }
+  get shoes() {
+    return this.model.legs.map((leg) => leg.shoe);
+  }
   react(won: boolean) {
     this.reactionAt = this.time;
     this.wonPoint = won;
   }
   play(name: AnimName, speed = 1) {
+    this.reactionAt = -10;
     this.action = name;
     this.age = 0;
     this.rate = speed;
     this.struck = false;
   }
   stop() {
+    this.onContact = false;
     this.action = null;
     this.struck = false;
   }
@@ -129,12 +152,22 @@ export class PlayerRig {
     });
   }
 
-  update(dt: number, x: number, z: number, vx: number, vz: number, face: 1 | -1, ball: THREE.Vector3) {
+  update(
+    dt: number,
+    x: number,
+    z: number,
+    vx: number,
+    vz: number,
+    face: 1 | -1,
+    ball: THREE.Vector3,
+    waiting = false,
+  ) {
     const { body, hips, head, legs, arms, racquet } = this.model;
     const h = this.hand;
     this.root.position.set(x, 0, z);
     this.root.rotation.y = face < 0 ? pi : 0;
     this.time += dt;
+    this.serving = damp(this.serving, waiting ? 1 : 0, 9, dt);
     if (!this.onContact) this.age += dt * this.rate;
     this.onContact = false;
     const action = this.action,
@@ -145,42 +178,94 @@ export class PlayerRig {
     const run = this.effort;
     const dx = (face * vx) / (speed || 1),
       dz = (face * vz) / (speed || 1);
-    const stride = clamp(speed * 0.115, 0, 0.46);
-    this.cycle = (this.cycle + dt * clamp(speed * 1.45, 0, 1.55 + run * 1.07)) % 1;
+    const cadence = clamp(speed * 1.48, 0, (this.look.lefty ? 1.88 : 1.69) + run * 0.82);
+    const stride = Math.min(0.45, (0.18 * speed) / Math.max(0.55, cadence));
+    this.cycle = (this.cycle + dt * cadence) % 1;
     const pulse = Math.sin(this.cycle * 2 * pi);
     const breath = Math.sin(this.time * 4.3);
+    const settle = this.serving * Math.sin(this.time * 2.14);
     const since = this.time - this.reactionAt;
     const relax = smoothstep(since, 0.12, 0.48) * (1 - smoothstep(since, 1.16, 1.76));
     const cheer = this.wonPoint ? relax : 0;
     const swing = action === "fh" || action === "bh";
-    const side = action === "bh" ? -h : h;
+    const volley = action === "fhVolley" || action === "bhVolley";
+    const smash = action === "smash";
+    const back = action === "bh" || action === "bhVolley";
+    const single = action === "bh" && !this.look.lefty;
+    const side = back ? -h : h;
     const toss = action === "toss",
       serve = action === "serveHit";
-    const load = toss ? smoothstep(t, 0.024, 0.46) : serve ? 1 - smoothstep(t, 0, 0.132) : 0;
-    const extend = serve ? Math.sin(pi * smoothstep(t, 0.017, 0.288)) : 0;
-    const drive = swing ? Math.sin(pi * smoothstep(t, 0, 0.566)) : 0;
-    const set = swing ? smoothstep(t, 0, 0.172) * (1 - smoothstep(t, 0.155, 0.344)) : 0;
-    const finish = swing ? smoothstep(t, 0.218, 0.414) * (1 - smoothstep(t, 0.45, 0.706)) : 0;
-    const land = serve ? smoothstep(t, 0.151, 0.313) * (1 - smoothstep(t, 0.36, 0.701)) : 0;
-    const offset = side * drive * 0.111;
-    const shift = 0.089 * run * Math.cos(this.cycle * 4 * pi);
+    const splitTime = this.time - this.splitAt;
+    const hop = Math.sin(pi * smoothstep(splitTime, 0, 0.192)) * (1 - run);
+    const sink = smoothstep(splitTime, 0.128, 0.213) * (1 - smoothstep(splitTime, 0.22, 0.435)) * (1 - run);
+    const load = toss
+      ? smoothstep(t, 0.024, 0.46)
+      : serve
+        ? 1 - smoothstep(t, 0, 0.132)
+        : smash
+          ? smoothstep(t, 0, 0.106) * (1 - smoothstep(t, 0.114, 0.224))
+          : 0;
+    const extend = serve
+      ? Math.sin(pi * smoothstep(t, 0.017, 0.288))
+      : smash
+        ? 0.91 * Math.sin(pi * smoothstep(t, 0.088, 0.383))
+        : 0;
+    const drive = swing
+      ? Math.sin(pi * smoothstep(t, 0, 0.566))
+      : volley
+        ? Math.sin(pi * smoothstep(t, 0, 0.304))
+        : 0;
+    const set = swing
+      ? smoothstep(t, 0, 0.162) * (1 - smoothstep(t, 0.17, single ? 0.406 : 0.328))
+      : volley
+        ? smoothstep(t, 0, 0.075) * (1 - smoothstep(t, 0.087, 0.238)) * 0.56
+        : 0;
+    const finish = swing
+      ? smoothstep(t, 0.24, 0.425) * (1 - smoothstep(t, 0.495, 0.736))
+      : volley
+        ? 0.28 * smoothstep(t, 0.102, 0.198) * (1 - smoothstep(t, 0.21, 0.38))
+        : 0;
+    const land = serve
+      ? smoothstep(t, 0.151, 0.313) * (1 - smoothstep(t, 0.36, 0.701))
+      : smash
+        ? smoothstep(t, 0.244, 0.406) * (1 - smoothstep(t, 0.423, 0.655))
+        : 0;
+    // Keep the leading foot down through the high finish. The trailing
+    // heel comes up as the weight transfers, then steps out for recovery.
+    const brace = single ? smoothstep(t, 0.049, 0.255) * (1 - smoothstep(t, 0.518, 0.71)) : 0;
+    const plant = single ? 0.218 * brace : volley ? 0.19 * drive : 0;
+    const offset = side * drive * (volley ? 0.163 : single ? 0.06 : 0.102) + settle * 0.026;
+    const shift = 0.028 * run * Math.cos((this.cycle - 0.17) * 4 * pi);
     const pelvisY =
-      0.899 +
-      0.012 * breath +
-      shift * 0.5 -
-      0.065 * run -
-      0.071 * load +
-      0.249 * extend -
+      (this.look.lefty ? 0.881 : 0.9) +
+      0.009 * breath +
+      shift -
+      0.064 * run -
+      0.078 * load +
+      (smash ? 0.339 : 0.25) * extend -
       0.105 * land -
-      0.059 * drive;
-    const twist = side * (set * 1.1 - finish * 0.995) + h * (load * 0.975 - land * 0.754);
+      (this.look.lefty ? 0.092 : 0.062) * drive +
+      0.056 * hop -
+      0.07 * sink +
+      0.036 * this.serving;
+    const twist =
+      side * (set * (single ? 1.53 : 1.14) - finish * (single ? 0.78 : 1.046)) +
+      h * (load * 0.975 - land * 0.754 + this.serving * 0.43);
     this.rotation = damp(this.rotation, dx * run * 1.08, 11, dt);
     const heading = this.rotation * (1 - drive * 0.8);
-    hips.position.set(offset, pelvisY, 0.043 * drive + 0.155 * land + 0.154 * extend);
+    hips.position.set(offset, pelvisY, 0.043 * drive + 0.57 * plant + 0.155 * land + 0.154 * extend);
     hips.rotation.set(0.02, heading * 0.78 + twist * 0.48, -offset * 0.47, "YXZ");
     body.position.copy(hips.position);
     body.rotation.set(
-      0.234 - cheer * 0.232 + run * 0.133 - load * 0.389 - extend * 0.228 + land * 0.47 + 0.098 * drive,
+      0.234 -
+        this.serving * 0.108 +
+        0.05 * settle -
+        cheer * 0.232 +
+        run * 0.133 -
+        load * 0.389 -
+        extend * 0.228 +
+        land * 0.47 +
+        0.098 * drive,
       heading * 0.71 + twist,
       -offset * 1.11 - h * load * 0.342 + h * extend * 0.227 + dx * run * 0.091,
       "YXZ",
@@ -188,7 +273,8 @@ export class PlayerRig {
     const onTorso = (xx: number, yy: number, zz = 0) =>
       vec(xx, yy, zz).applyQuaternion(body.quaternion).add(body.position);
     head.position.copy(onTorso(0, 0.644, 0.035));
-    const look = vec((ball.x - x) * face, ball.y - head.position.y, (ball.z - z) * face);
+    const focus = this.struck && action && t < strokeTime[action] + 0.128 ? this.hit : ball;
+    const look = vec((focus.x - x) * face, focus.y - head.position.y, (focus.z - z) * face);
     this.gaze = damp(this.gaze, clamp(Math.atan2(look.x, Math.max(0.3, look.z)), -1, 1), 12, dt);
     this.pitch = damp(
       this.pitch,
@@ -197,8 +283,8 @@ export class PlayerRig {
       dt,
     );
     head.rotation.set(
-      lerp(this.pitch + 0.04, this.wonPoint ? -0.26 : 0.43, relax),
-      this.gaze + twist * 0.16,
+      lerp(this.pitch * (1 - 0.47 * this.serving) + 0.04, this.wonPoint ? -0.26 : 0.43, relax),
+      this.gaze * (1 - 0.64 * this.serving) + twist * 0.16,
       -offset * 0.66,
       "YXZ",
     );
@@ -208,29 +294,46 @@ export class PlayerRig {
         leg = legs[i];
       const phase = (this.cycle + i * 0.5) % 1;
       const step = phase > 0.39 ? smoothstep(phase, 0.39, 1) : 0;
-      const spread = 0.228 - run * 0.095 + drive * 0.078;
+      const spread =
+        0.22 +
+        brace * 0.078 -
+        run * 0.084 +
+        drive * (this.look.lefty ? 0.115 : 0.058) +
+        0.081 * sink -
+        0.065 * this.serving;
       const turn = heading * 0.85 + s * (0.22 - run * 0.135) + twist * 0.34;
       const ankle = this.feet[i];
       const swingHeight = Math.sin(pi * step);
+      const heel = s === -h ? brace * finish : 0;
       const base = vec(
         s * spread,
         0,
-        s * (-0.083 - h * load * 0.179 + side * drive * 0.11 - h * land * 0.24),
+        s *
+          (-h * (0.049 + 0.127 * this.serving + 0.17 * load + 0.21 * land) +
+            (back ? h : -h) * plant +
+            side * drive * 0.054),
       ).applyAxisAngle(up, heading * 0.81);
       // During stance retain the foot's world position as the root travels
       // over it. Move the unloaded foot past it to the next plant.
       const along = phase <= 0.39 ? stride * (1 - (2 * phase) / 0.39) : stride * (2 * step - 1);
       const target = vec(
-        base.x + dx * along,
-        0.084 + run * swingHeight * 0.242 + extend * (s === h ? 0.273 : 0.206),
-        base.z + dz * along,
+        base.x + dx * along * (1 - brace),
+        0.084 +
+          0.065 * heel +
+          (0.052 * Math.min(1, speed) + run * 0.197) * swingHeight * (1 - brace) +
+          extend * ((s === h ? 0.32 : 0.216) + (smash ? 0.092 : 0)) +
+          hop * 0.057 +
+          (s === h ? 0.134 * land : 0),
+        base.z + dz * along * (1 - brace),
       );
       if (!this.initialized) ankle.copy(target);
       else {
         ankle.x -= vx * face * dt;
         ankle.z -= vz * face * dt;
-        const planted = phase <= 0.39 && speed > 0.35 && Math.abs(along) < 0.42;
-        ankle.lerp(target, 1 - Math.exp(-dt * (planted ? 3 : 24 + 27 * run)));
+        const planted =
+          brace < 0.1 && phase <= 0.39 && speed > 0.35 && ankle.distanceToSquared(target) < 0.034;
+        // Hold the loaded shoe in world space until toe-off.
+        if (!planted) ankle.lerp(target, 1 - Math.exp(-dt * (18 + 28 * run)));
         if (ankle.distanceToSquared(target) > 0.16) ankle.copy(target);
       }
       this.lift[i] = damp(this.lift[i], target.y, 32, dt);
@@ -249,20 +352,36 @@ export class PlayerRig {
         0.439,
       );
       leg.shoe.position.copy(solved);
-      leg.shoe.rotation.set(clamp((solved.y - 0.084) * 3.9, 0, 0.95) * (1 - step), turn, 0, "YXZ");
+      leg.shoe.rotation.set(
+        Math.max(0.34 * heel, clamp((solved.y - 0.084) * 3.9, 0, 0.95) * (1 - step)),
+        turn,
+        0,
+        "YXZ",
+      );
     }
     this.initialized = true;
 
     // Hand targets are in the player's frame, facing +Z. The grip and the
     // hoop follow separate tracks to retain wrist lag on the forward swing.
-    const ready = vec(h * 0.274, pelvisY + 0.164, 0.503);
-    const balance = vec(-h * 0.066, pelvisY + 0.21, 0.53);
-    const neutral = vec(h * 0.202, 0.563, 0.714);
+    const ready = vec(h * 0.206, pelvisY + 0.166, 0.507).lerp(vec(h * 0.34, 0.944, 0.306), this.serving);
+    const balance = vec(-h * 0.034, pelvisY + 0.237, 0.562).lerp(
+      vec(-h * 0.158, 0.979 - 0.086 * settle, 0.49),
+      this.serving,
+    );
+    const neutral = vec(-h * 0.36, 0.601, 0.693).lerp(
+      vec(-h * 0.69, -0.36 - 0.116 * settle, 0.63),
+      this.serving,
+    );
     const grip = ready.clone(),
       axis = neutral.clone(),
       free = balance.clone();
-    const active =
-      swing || serve ? smoothstep(t, 0.003, 0.12) * (1 - smoothstep(t, 0.464, 0.72)) : toss ? 1 : 0;
+    const active = volley
+      ? smoothstep(t, 0, 0.053) * (1 - smoothstep(t, 0.185, 0.392))
+      : swing || serve || smash
+        ? smoothstep(t, 0.003, 0.12) * (1 - smoothstep(t, 0.464, 0.72))
+        : toss
+          ? 1
+          : 0;
     const pump = run * (1 - active);
     grip.x += pump * h * 0.135;
     grip.y += pulse * pump * 0.143;
@@ -273,53 +392,143 @@ export class PlayerRig {
     axis.x += pump * h * 0.568;
     axis.y -= pump * (0.38 + 0.4 * pulse);
 
-    if (swing) {
-      const bh = action === "bh";
-      const both = bh && this.look.lefty;
-      const weight = 1 - smoothstep(t, 0.48, 0.71);
-      const reach = curve(t, [
-        [0, ready.x, ready.y, ready.z],
-        [0.155, side * 0.47, 1.13, bh ? 0.162 : -0.275],
-        [0.236, side * 0.495, 0.874, 0.06],
-        [0.3, side * (bh ? 0.333 : 0.506), 1.014, 0.467],
-        [0.382, -side * 0.091, 1.352, 0.584],
-        [0.492, -side * 0.415, 1.546, 0.175],
-        [0.72, ready.x, ready.y, ready.z],
-      ]);
-      const aim = curve(t, [
-        [0, neutral.x, neutral.y, neutral.z],
-        [0.149, side * 0.61, 0.65, -0.79],
-        [0.215, side * 0.687, -0.37, -0.854],
-        [0.3, side, 0.035, 0.067],
-        [0.372, side * 0.21, 0.615, 0.81],
-        [0.497, -side * 0.796, 0.48, -0.642],
-        [0.72, neutral.x, neutral.y, neutral.z],
-      ]).normalize();
-      const incoming = this.struck ? this.hit : ball;
-      const tracking = smoothstep(t, 0.169, 0.297) * (1 - smoothstep(t, 0.302, 0.404));
-      const toBall = vec((incoming.x - x) * face, incoming.y, (incoming.z - z) * face).divideScalar(
-        this.root.scale.x,
-      );
-      const hoop = reach.clone().addScaledVector(aim, 0.461);
-      const adjustment = toBall.sub(hoop).clampLength(0, 0.847).multiplyScalar(tracking);
-      // For a low ball, drop the racquet head first. Extend the arm for
-      // the remaining distance, limited by the elbow solver below.
-      aim.addScaledVector(adjustment, 0.98).normalize();
-      reach.copy(hoop).add(adjustment).addScaledVector(aim, -0.461);
-      grip.lerp(reach, weight);
-      axis.lerp(aim, weight);
-      if (both) free.lerp(grip.clone().addScaledVector(aim, 0.095), active);
-      else
-        free.lerp(
+    if (swing || volley || smash) {
+      // Grip positions and racquet axes are independent. The off arm guides
+      // the take-back on the single hander, then counterbalances behind.
+      const reverse = action === "fh" && this.look.lefty;
+      const both = back && !single && !volley;
+      const start: Key = [0, ready.x, ready.y, ready.z];
+      const end: Key = [0.725, ready.x, ready.y, ready.z];
+      const rest: Key = [0, neutral.x, neutral.y, neutral.z];
+      const reset: Key = [0.725, neutral.x, neutral.y, neutral.z];
+      let reach: THREE.Vector3, aim: THREE.Vector3;
+      if (smash) {
+        reach = curve(t, [
+          start,
+          [0.078, h * 0.398, 1.62, -0.28],
+          [0.16, h * 0.29, 1.76, -0.2],
+          [0.234, h * 0.2, 2.105, 0.34],
+          [0.304, -h * 0.154, 1.46, 0.666],
+          [0.44, -h * 0.39, 0.905, 0.16],
+          end,
+        ]);
+        aim = curve(t, [
+          rest,
+          [0.084, h * 0.47, 0.462, -0.78],
+          [0.156, h * 0.79, -0.26, -0.61],
+          [0.234, h * 0.14, 0.955, 0.223],
+          [0.289, -h * 0.24, 0.21, 0.94],
+          [0.41, -h * 0.5, -0.84, 0.184],
+          reset,
+        ]);
+        free.copy(
           curve(t, [
             [0, balance.x, balance.y, balance.z],
-            [0.146, side * 0.183, 1.394, 0.602],
-            [0.312, -side * 0.552, 1.178, 0.102],
-            [0.46, -side * 0.292, 1.19, -0.157],
-            [0.71, balance.x, balance.y, balance.z],
+            [0.105, -h * 0.25, 1.895, 0.351],
+            [0.226, -h * 0.326, 1.348, 0.277],
+            [0.382, -h * 0.29, 1.062, 0.015],
+            [0.72, balance.x, balance.y, balance.z],
           ]),
-          weight,
         );
+      } else if (volley) {
+        // A block uses a short punch in front and an upright racquet head.
+        reach = curve(t, [
+          start,
+          [0.071, side * 0.393, 1.226, 0.299],
+          [0.126, side * 0.422, 1.146, 0.532],
+          [0.202, side * 0.302, 1.079, 0.666],
+          [0.394, ready.x, ready.y, ready.z],
+        ]);
+        aim = curve(t, [
+          rest,
+          [0.06, side * 0.65, 0.718, -0.183],
+          [0.126, side * 0.79, 0.609, 0.085],
+          [0.219, side * 0.44, 0.672, 0.572],
+          [0.394, neutral.x, neutral.y, neutral.z],
+        ]);
+        free.lerp(vec(-h * 0.525, 1.262, back ? -0.19 : 0.17), active);
+      } else if (single) {
+        reach = curve(t, [
+          start,
+          [0.136, side * 0.418, 1.311, 0.205],
+          [0.224, side * 0.354, 0.773, 0.181],
+          [0.3, side * 0.31, 0.983, 0.604],
+          [0.387, -side * 0.345, 1.402, 0.589],
+          [0.492, -side * 0.695, 1.768, 0.068],
+          [0.553, -side * 0.602, 1.675, -0.051],
+          end,
+        ]);
+        aim = curve(t, [
+          rest,
+          [0.13, side * 0.35, 0.78, -0.53],
+          [0.226, side * 0.873, -0.475, -0.396],
+          [0.3, side, 0.025, 0.126],
+          [0.384, -side * 0.21, 0.531, 0.83],
+          [0.485, -side * 0.85, 0.516, 0.11],
+          [0.561, -side * 0.812, 0.304, -0.32],
+          reset,
+        ]);
+        const support = reach.clone().addScaledVector(aim, 0.214);
+        free.lerp(support, smoothstep(t, 0, 0.109) * (1 - smoothstep(t, 0.17, 0.26)));
+        free.lerp(
+          vec(side * 0.614, 1.33, -0.329),
+          smoothstep(t, 0.18, 0.312) * (1 - smoothstep(t, 0.53, 0.72)),
+        );
+      } else {
+        reach = curve(t, [
+          start,
+          [0.14, side * 0.471, 1.227, both ? 0.158 : -0.282],
+          [0.231, side * 0.486, 0.793, 0.066],
+          [0.3, side * (both ? 0.31 : 0.484), 0.964, 0.524],
+          [0.391, reverse ? h * 0.378 : -side * 0.084, reverse ? 1.574 : 1.317, 0.539],
+          [0.508, reverse ? h * 0.462 : -side * 0.426, reverse ? 1.84 : 1.529, reverse ? -0.057 : 0.125],
+          end,
+        ]);
+        aim = curve(t, [
+          rest,
+          [0.145, side * 0.61, 0.67, -0.79],
+          [0.215, side * 0.687, -0.537, -0.854],
+          [0.3, side, 0.067, 0.093],
+          [0.373, side * 0.126, 0.708, 0.81],
+          [0.496, reverse ? -h * 0.73 : -side * 0.796, reverse ? 0.35 : 0.48, reverse ? -0.61 : -0.642],
+          reset,
+        ]);
+        if (!both)
+          free.lerp(
+            curve(t, [
+              [0, balance.x, balance.y, balance.z],
+              [0.146, side * 0.182, 1.394, 0.602],
+              [0.312, -side * 0.546, 1.178, 0.102],
+              [0.466, -side * 0.31, 1.21, -0.18],
+              [0.71, balance.x, balance.y, balance.z],
+            ]),
+            1 - pump,
+          );
+      }
+      aim.normalize();
+      const incoming = this.struck ? this.hit : ball;
+      const strike = strokeTime[action];
+      const tracking =
+        smoothstep(t, strike - (volley ? 0.078 : 0.116), strike) *
+        (1 - smoothstep(t, strike, strike + 0.096));
+      const point = vec((incoming.x - x) * face, incoming.y, (incoming.z - z) * face).divideScalar(
+        this.root.scale.x,
+      );
+      // A fast return can still be several metres away during the forward
+      // swing. Prepare in the strike plane instead of reaching down court.
+      if (!this.struck) point.z = Math.min(point.z, smash ? 0.32 : volley ? 0.62 : 0.48);
+      const shoulder = onTorso(h * 0.189, 0.431);
+      const ray = point.clone().sub(shoulder);
+      // Keep the wrist cocked on short balls. Straighten into a stretch
+      // only when the elbow cannot otherwise reach the requested grip.
+      const direction = ray.clone().normalize();
+      const toGrip = ray.addScaledVector(aim, -0.461).length();
+      aim.lerp(direction, tracking * smoothstep(toGrip, 0.51, 0.87)).normalize();
+      reach.lerp(point.addScaledVector(aim, -0.461), tracking);
+      const weight = 1 - smoothstep(t, volley ? 0.215 : 0.53, volley ? 0.397 : 0.726);
+      grip.lerp(reach, weight);
+      axis.lerp(aim, weight);
+      if (both) free.lerp(grip.clone().addScaledVector(aim, 0.093), active);
     } else if (toss || serve) {
       const uncoil = toss ? smoothstep(t, 0.016, 0.462) : 1;
       const winding = vec(0.422 * h, 1.445, -0.351);
@@ -398,11 +607,30 @@ export class PlayerRig {
       const elbow = vec(s * (0.72 + run * 0.1), -0.9 + load, -0.695);
       solve(arm.upper, arm.lower, shoulder, target, elbow, 0.31, 0.299);
     }
-    this.offHand.copy(free).add(vec(0, 0.072, 0.035));
+    // Cup the ball until release. Close around the handle for a two-handed
+    // stroke and open the fingers as the balancing arm sweeps behind.
+    const { palm, fingers } = this.model;
+    const cradle = toss ? 1 - smoothstep(t, 0.273, 0.414) : this.serving;
+    const hold = action === "bh" ? (single ? 1 - smoothstep(t, 0.165, 0.265) : active) : 0;
+    const direction = free
+      .clone()
+      .sub(arms[h === 1 ? 0 : 1].lower.position)
+      .normalize();
+    direction.lerp(forward, cradle).normalize();
+    palm.position.copy(free);
+    palm.quaternion.setFromUnitVectors(forward, direction);
+    palm.rotateZ(-h * (0.66 * (1 - cradle) + (single ? 1.83 * brace : 0)));
+    fingers.position.set(0, 0, 0.032).applyQuaternion(palm.quaternion).add(free);
+    fingers.quaternion.copy(palm.quaternion);
+    fingers.rotateX(-0.055 - 0.41 * cradle - 1.45 * hold - 1.88 * cheer - 0.29 * (1 - active) * (1 - cradle));
+    this.offHand.set(0, 0.055, 0.02).applyQuaternion(palm.quaternion).add(free);
     racquet.position.copy(grip);
     axis.lerp(desired.sub(grip).normalize(), drive).normalize();
     racquet.quaternion.setFromUnitVectors(up, axis);
-    racquet.rotateY(-0.19 * h + set * 0.54 * h - finish * h * 0.88);
+    // Keep the string bed facing across the net at impact.
+    const roll = -0.19 * h + set * 0.54 * h - finish * h * 0.88;
+    const impact = action ? 1 - smoothstep(Math.abs(t - strokeTime[action]), 0, 0.08) : 0;
+    racquet.rotateY(lerp(roll, volley ? 0.09 * side : 0, impact));
   }
 }
 

@@ -10,7 +10,7 @@ An interactive miniature tennis club built with Next.js and Three.js. The court 
 | /volunteering | Choose a print in the album or a thumbnail in the gallery. |
 | /play | Serve at 8–7 in the fifth set of a grass-court final. |
 
-Move with WASD or the arrow keys. Press Space to toss, press it again in the green zone to serve, then swing with Space or a click. Hold a direction to aim. On touchscreens, drag on the left and tap on the right. Press P to pause and Escape to return home.
+Move with WASD or the arrow keys. Press Space to toss, press it again in the green zone to serve, then swing with Space or a click. Hold a direction to aim. Move inside the service line and swing before the bounce to volley. Hold back for a drop volley. Get under a lob and swing high for a smash. The same button selects the stroke from the projected height and bounce. On touchscreens, drag on the left and tap on the right. Press P to pause and Escape to return home.
 
 Court audio starts muted. Enabling sound loads recordings of shots, grass bounces and a tournament crowd. See the [recording credits and sample offsets](public/static/audio/CREDITS.md) to edit the sound banks used by `audio.ts`.
 
@@ -33,7 +33,11 @@ The homepage shows `public/static/court.webp` during startup and when WebGL 2 is
 
 ## Scene assets
 
-The court is a real-time cutaway inspired by the open-air 2008 final. In play the east stand closes the cutaway and the camera moves behind the baseline. The two original athletes use procedural meshes, two-segment limb solvers and separate wrist and racquet tracks. Distances are in metres.
+The home court is a real-time cutaway. Play loads a larger open-air stadium in `centreCourt.ts`, with a mown grass shader, singles net and live score and serve-speed displays. The cutaway is the fallback while the crowd loads. The two original athletes use procedural meshes, fabric that follows the thighs, two-segment limb solvers and separate wrist and racquet tracks. Distances are in metres.
+
+The left-hander uses a two-handed backhand. The right-hander releases the support hand and finishes high. During the break after a winner, `replay.ts` interpolates recorded poses and restores the live animation after drawing. Reduced-motion mode and software WebGL skip replays.
+
+Run `blender -b --python-exit-code 1 -P tools/gallery.py` from the repo root with Blender 4.3 to regenerate `public/static/sets/gallery.mesh.gz`. The script traces ambient light at each vertex for 20 spectators and four court officials. The match draws instances with different clothing, head tracking and staggered applause. Each figure has two little-endian uint32 counts (vertices and indices), ten bytes per vertex (int16 XYZ at 10000 units per metre, RGB and joint ID) and uint16 triangle indices.
 
 The software and volunteering sets use Blender geometry and baked lighting. Their camera angles are deliberately limited. The projector in `areas.ts` uses the same lens and camera transform as `tools/sets.py`. The CRT screen and the photos are separate Three.js objects with depth testing. The site ships the generated assets in `public/static/sets`, so Blender is only needed to change a set.
 
