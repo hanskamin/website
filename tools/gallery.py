@@ -1,6 +1,3 @@
-"""Bake the match crowd with Blender 4.3. Run blender -b -P tools/gallery.py.
-Y up, metres, facing +Z. The runtime rotates the tagged parts at their pivots.
-"""
 import bpy
 import gzip
 import random
@@ -14,7 +11,6 @@ random.seed(762008)
 pick = random.choice
 cream, navy, seat = "eee9dc", "192438", "134133"
 dark, sole = "261e1b", "403832"
-# Vertex tags: head, left/right forearms, top and hat. Top is dyed per seat.
 HEAD, LEFT, RIGHT, TOP, HAT = range(1, 6)
 
 
@@ -56,8 +52,6 @@ class Model:
         self.matrix = old
 
     def bake(self):
-        # Ray trace the fraction of sky visible at each vertex, including
-        # self-shadow below brims, lapels, hair and between folded arms.
         geo = bpy.data.meshes.new("Figure")
         geo.from_pydata(self.points, [], self.faces)
         geo.update()

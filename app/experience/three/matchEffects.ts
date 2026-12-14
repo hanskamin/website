@@ -52,7 +52,6 @@ export function matchEffects() {
   const across = new THREE.Vector3(),
     sight = new THREE.Vector3();
   let active = false;
-  // A few short-lived clippings kick up along the path of the bounce.
   const impact = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.011, 0.007, 0.03),
     new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),

@@ -47,8 +47,6 @@ function tube(b: Builder, color: number, r: number, path: THREE.Vector3[], steps
   b.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path), steps, r, 6), color, [0, 0, 0]);
 }
 
-// Join both hems to the same waist. Each leg is skinned between the hip
-// and the femur so a stride opens the fabric without separating the seams.
 function shorts(long: boolean) {
   const n = 40;
   const hem = long ? -0.352 : -0.229;
@@ -88,7 +86,6 @@ function shorts(long: boolean) {
         const edge = Math.cos(a);
         const radius = 0.091 + 0.014 * THREE.MathUtils.smoothstep(y, hem, -0.102) + fold;
         local.push(v(side * radius * Math.sin(a), y, (radius + 0.02) * edge - 0.004));
-        // Collapse the inside half of each loop onto the shared centre seam.
         const outside = j <= n / 2;
         const u = outside ? a : 2 * pi - a;
         const width = 0.187 - 0.029 * THREE.MathUtils.smoothstep(y, -0.043, 0.057);
@@ -144,8 +141,6 @@ export function athlete(lefty: boolean) {
   const hair = lefty ? 0x34241e : 0x281f1f;
   const accent = lefty ? 0x879690 : 0xb59a64;
   const b = new Builder();
-  // Local contact shade survives motion and software rendering. Keep the
-  // knitted fabric a little cooler than the skin in the folds.
   const finish = (occlude?: (x: number, y: number, z: number) => number) => {
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 });
     const mesh = b.build(mat);
@@ -251,9 +246,6 @@ export function athlete(lefty: boolean) {
   const hips = new THREE.Group();
   const kit = shorts(lefty);
 
-  // Headband over swept locks, with a pair of creased cloth tails.
-  // Model the orbital recesses, cheeks and bridge in one surface. This
-  // keeps the lighting continuous through the close courtside shots.
   const face: Ring[] = [
     [-0.123, 0.033, 0.039, 0.052],
     [-0.112, 0.047, 0.052, 0.045],
@@ -325,7 +317,6 @@ export function athlete(lefty: boolean) {
   b.sphere(0.103, hair, 0, 0.058, -0.019, [0.994, 1.008, 1.093]);
   b.sphere(0.092, hair, 0, -0.003, -0.06, [0.96, 1.06, 0.84]);
   const rnd = randomSource(lefty ? 244 : 344);
-  // Swept, tapered locks. Short sideburns leave the ears exposed.
   for (let i = 0; i < 96; i++) {
     const a = (2 * pi * i) / 96;
     const back = (1 - Math.cos(a)) * 0.5;
@@ -486,8 +477,6 @@ export function athlete(lefty: boolean) {
     ]);
     return { thigh, shin, shoe: finish((x, y) => 1 - 0.38 * recess(y + 0.084, 0.029)) };
   }
-  // The free hand opens from the knuckles. Its local +Z runs along the
-  // fingers, +Y points out of the palm towards the ball during the toss.
   const thumb = lefty ? -1 : 1;
   b.sphere(0.044, skin, 0, 0, 0, [1, 0.47, 1.25]);
   b.sphere(0.028, skin, 0.021 * thumb, 0.004, -0.009, [0.79, 0.74, 1.35]);

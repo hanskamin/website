@@ -11,7 +11,6 @@ export const NET_POST_X = 6.4;
 // Grass arena inside the backstop wall (rounded rectangle).
 export const ARENA_X = 9.5;
 export const ARENA_Z = 17;
-// The match bowl extends the runoffs beyond the cutaway.
 export const MATCH_X = 10.8;
 export const MATCH_Z = 19.55;
 

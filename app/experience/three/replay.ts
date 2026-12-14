@@ -8,8 +8,6 @@ const frame = (size: number): Pose => ({
   ball: new THREE.Vector3(),
 });
 
-// Keep a short history of the solved skeletons. Once the ball leaves the
-// strings preserve just that swing, even if the ball takes seconds to land.
 export function replay(game: Game) {
   const objects = [game.player.rig, game.rival.rig].flatMap((r) => [r.root, ...r.root.children]);
   const recent: Pose[] = [];
@@ -65,8 +63,6 @@ export function replay(game: Game) {
       start = game.now;
       return true;
     },
-    // Draw once from courtside, then restore the live poses before another
-    // simulation step. Input, scoring and the next serve keep their own clock.
     show(camera: THREE.PerspectiveCamera, ball: THREE.Mesh) {
       const age = game.now - start;
       if (game.phase !== "point" || age < 0.28 || age > 2.49 || clip.length < 2) return false;

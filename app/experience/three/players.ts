@@ -165,8 +165,6 @@ export class PlayerRig {
     const { body, hips, head, legs, arms, racquet } = this.model;
     const h = this.hand;
     this.root.position.set(x, 0, z);
-    // Replay restores quaternions. Keep yaw first so a half-turn stays
-    // on the Y axis, and reset the full orientation on each live update.
     this.root.rotation.set(0, face < 0 ? pi : 0, 0, "YXZ");
     this.time += dt;
     this.serving = damp(this.serving, waiting ? 1 : 0, 9, dt);
@@ -232,8 +230,6 @@ export class PlayerRig {
       : smash
         ? smoothstep(t, 0.244, 0.406) * (1 - smoothstep(t, 0.423, 0.655))
         : 0;
-    // Keep the leading foot down through the high finish. The trailing
-    // heel comes up as the weight transfers, then steps out for recovery.
     const brace = single ? smoothstep(t, 0.049, 0.255) * (1 - smoothstep(t, 0.518, 0.71)) : 0;
     const plant = single ? 0.218 * brace : volley ? 0.19 * drive : 0;
     const offset = side * drive * (volley ? 0.163 : single ? 0.06 : 0.102) + settle * 0.026;
@@ -334,7 +330,6 @@ export class PlayerRig {
         ankle.z -= vz * face * dt;
         const planted =
           brace < 0.1 && phase <= 0.39 && speed > 0.35 && ankle.distanceToSquared(target) < 0.034;
-        // Hold the loaded shoe in world space until toe-off.
         if (!planted) ankle.lerp(target, 1 - Math.exp(-dt * (18 + 28 * run)));
         if (ankle.distanceToSquared(target) > 0.16) ankle.copy(target);
       }
@@ -395,8 +390,6 @@ export class PlayerRig {
     axis.y -= pump * (0.38 + 0.4 * pulse);
 
     if (swing || volley || smash) {
-      // Grip positions and racquet axes are independent. The off arm guides
-      // the take-back on the single hander, then counterbalances behind.
       const reverse = action === "fh" && this.look.lefty;
       const both = back && !single && !volley;
       const start: Key = [0, ready.x, ready.y, ready.z];
@@ -433,7 +426,6 @@ export class PlayerRig {
           ]),
         );
       } else if (volley) {
-        // A block uses a short punch in front and an upright racquet head.
         reach = curve(t, [
           start,
           [0.071, side * 0.393, 1.226, 0.299],
@@ -516,13 +508,9 @@ export class PlayerRig {
       const point = vec((incoming.x - x) * face, incoming.y, (incoming.z - z) * face).divideScalar(
         this.root.scale.x,
       );
-      // A fast return can still be several metres away during the forward
-      // swing. Prepare in the strike plane instead of reaching down court.
       if (!this.struck) point.z = Math.min(point.z, smash ? 0.32 : volley ? 0.62 : 0.48);
       const shoulder = onTorso(h * 0.189, 0.431);
       const ray = point.clone().sub(shoulder);
-      // Keep the wrist cocked on short balls. Straighten into a stretch
-      // only when the elbow cannot otherwise reach the requested grip.
       const direction = ray.clone().normalize();
       const toGrip = ray.addScaledVector(aim, -0.461).length();
       aim.lerp(direction, tracking * smoothstep(toGrip, 0.51, 0.87)).normalize();
@@ -609,8 +597,6 @@ export class PlayerRig {
       const elbow = vec(s * (0.72 + run * 0.1), -0.9 + load, -0.695);
       solve(arm.upper, arm.lower, shoulder, target, elbow, 0.31, 0.299);
     }
-    // Cup the ball until release. Close around the handle for a two-handed
-    // stroke and open the fingers as the balancing arm sweeps behind.
     const { palm, fingers } = this.model;
     const cradle = toss ? 1 - smoothstep(t, 0.273, 0.414) : this.serving;
     const hold = action === "bh" ? (single ? 1 - smoothstep(t, 0.165, 0.265) : active) : 0;
@@ -629,7 +615,6 @@ export class PlayerRig {
     racquet.position.copy(grip);
     axis.lerp(desired.sub(grip).normalize(), drive).normalize();
     racquet.quaternion.setFromUnitVectors(up, axis);
-    // Keep the string bed facing across the net at impact.
     const roll = -0.19 * h + set * 0.54 * h - finish * h * 0.88;
     const impact = action ? 1 - smoothstep(Math.abs(t - strokeTime[action]), 0, 0.08) : 0;
     racquet.rotateY(lerp(roll, volley ? 0.09 * side : 0, impact));

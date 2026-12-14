@@ -82,8 +82,6 @@ export function lawn() {
   return mesh;
 }
 
-// The match has a much closer camera. Sample the different scales of the
-// sward in metres so the blades and the lime break up even near the lens.
 export function matchLawn() {
   const rnd = randomSource(869);
   const data = Uint8Array.from({ length: 512 * 512 * 4 }, () => rnd() * 256);

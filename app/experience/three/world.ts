@@ -570,8 +570,6 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
     }
     updateCamera(dt);
     const b = game.ball;
-    // The physics step has already advanced the outgoing ball. Display
-    // the point on the strings while the skeleton is in its impact pose.
     ball.position.copy(game.now === impactAt ? impactPoint : b.p);
     ball.scale.setScalar(
       view === "home"

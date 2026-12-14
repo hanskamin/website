@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { Builder, canvasTexture } from "./builder";
+import { Builder, canvasFont, canvasTexture } from "./builder";
 import { MATCH_X, MATCH_Z } from "./constants";
 import { gallery } from "./gallery";
 import { matchLawn, randomSource } from "./turf";
@@ -18,8 +18,6 @@ const pi = Math.PI,
 const frame = (x: number, y: number, z: number, yaw = 0) =>
   new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
 
-// In play the miniature gives way to a full-size bowl. Each course follows
-// five straight and curved sections using the same arc lengths as the seats.
 export function centreCourt(invalidate: () => void) {
   const group = new THREE.Group(),
     moving = new THREE.Group();
@@ -141,7 +139,6 @@ export function centreCourt(invalidate: () => void) {
         });
       }
     }
-    // Shaded upper tier, exposed steel diagonals and a ribbed open canopy.
     run(6.15, 14.1, 12.3, 0.28, recess);
     run(12.18, 10, 0.17, 8.7, 0x6c786f);
     run(12.18, 5.72, 0.48, 0.24, deep);
@@ -160,7 +157,6 @@ export function centreCourt(invalidate: () => void) {
       });
     }
   }
-  // Broadcast box, camera ports and recessed scoreboard above the sight screen.
   b.box(11.62, 1.09, 1.86, deep, 0, 3.14, -20.52);
   b.box(11.69, 0.076, 1.92, 0x214737, 0, 3.72, -20.4);
   b.box(3.4, 2, 2.48, recess, 0, 4.33, -22.17);
@@ -182,7 +178,7 @@ export function centreCourt(invalidate: () => void) {
     c.fillStyle = "#061813";
     c.fillRect(0, 0, 1536, 480);
     c.fillStyle = "#f0eacf";
-    c.font = "bold 50px Georgia";
+    c.font = canvasFont(50);
     c.textAlign = "center";
     c.fillText("C E N T R E    C O U R T", 768, 77);
     c.fillStyle = "#406355";
@@ -191,10 +187,10 @@ export function centreCourt(invalidate: () => void) {
       const y = 257 + i * 164;
       c.textAlign = "left";
       c.fillStyle = "#eceee9";
-      c.font = "bold 85px Arial";
+      c.font = canvasFont(85);
       c.fillText(i ? "YOU" : "RIVAL", 67, y);
       c.textAlign = "center";
-      c.font = "bold 104px monospace";
+      c.font = canvasFont(104);
       [i ? 6 : 4, i ? 6 : 4, i ? 6 : 7, i ? 6 : 7, s.games[name], s.labels[name]].forEach((value, k) => {
         c.fillStyle = k === 5 ? "#d2f787" : "#f2cf77";
         c.fillText(String(value), 579 + k * 163, y);
@@ -208,13 +204,13 @@ export function centreCourt(invalidate: () => void) {
     c.fillStyle = "#081b15";
     c.fillRect(0, 0, 640, 256);
     c.textAlign = "center";
-    c.font = "bold 46px Arial";
+    c.font = canvasFont(46);
     c.fillStyle = "#eeeeeb";
     c.fillText("SPEED OF SERVE", 320, 66);
-    c.font = "bold 125px monospace";
+    c.font = canvasFont(125);
     c.fillStyle = "#f5db85";
     c.fillText(mps ? String(Math.round(mps * 2.237)) : "–", 256, 202);
-    c.font = "bold 51px Arial";
+    c.font = canvasFont(51);
     c.fillText("MPH", 472, 202);
     speed.needsUpdate = true;
   }
@@ -251,13 +247,11 @@ export function centreCourt(invalidate: () => void) {
   });
   panel(1.49, 1.49, frame(-4.92, 4.54, -19.68), clock);
   b.box(1.61, 1.62, 0.55, pine, -4.92, 4.53, -20);
-  // A cloth entry curtain and catches break up the backstop panels.
   for (const sign of [-1, 1]) {
     b.box(0.032, 2.64, 0.036, 0x0c211c, sign * 1.86, 1.32, -19.495);
     b.box(0.18, 0.028, 0.054, 0x385047, sign * 1.72, 1.31, -19.49);
     b.box(0.11, 0.034, 0.082, 0x685e45, sign * 1.75, 0.23, -19.485);
   }
-  // Court crew, line judges and a green timber umpire's high chair.
   for (const s of [-1, 1]) {
     people.seat(frame(s * 4.115, 0, -18.84, -s * 0.12), 1.16, s < 0 ? 20 : 21);
     people.seat(frame(s * 6.83, 0, -18.33, -s * 0.31), 1, 22);
@@ -272,7 +266,6 @@ export function centreCourt(invalidate: () => void) {
       b.box(0.79, 0.06, 0.135, 0x356352, 6.46, 0.25 + j * 0.29, s * (0.751 - 0.052 * j));
     }
     b.box(0.94, 0.06, 0.079, pine, 6.46, 2.717, s * 0.38);
-    // Courtside bags, wrapped handles, folded towels and bottles.
     const z = s * 3.4;
     b.add(new RoundedBoxGeometry(0.57, 0.39, 1.45, 3, 0.17), s === 1 ? 0x242c33 : 0xa33832, [7.13, 0.218, z]);
     b.box(1.01, 0.071, 3.22, pine, 9.24, 0.44, z);
@@ -306,7 +299,6 @@ export function centreCourt(invalidate: () => void) {
   b.box(0.35, 0.065, 0.84, ivory, 6.018, 2.676, 0);
   b.box(0.24, 0.042, 0.312, 0x15252c, 6.08, 2.78, 0, [0, 0, 0.43]);
   people.seat(frame(6.47, 1.96, 0, -half), 1.05, 23);
-  // Soft occlusion under the benches, shoes, bags and camera platform.
   const ao = canvasTexture(128, 128, (c) => {
     const gradient = c.createRadialGradient(64, 64, 0, 64, 64, 64);
     gradient.addColorStop(0, "#03160bc1");
@@ -340,9 +332,7 @@ export function centreCourt(invalidate: () => void) {
     .then(() => {
       ready = true;
     })
-    .catch(() => {
-      /* Keep the miniature if geometry cannot load. */
-    });
+    .catch(() => {});
   return {
     group,
     moving,

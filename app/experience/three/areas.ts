@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { ViewId } from "./constants";
-import { canvasTexture } from "./builder";
+import { canvasFont, canvasTexture } from "./builder";
 import { fetchGzip } from "../waves";
 
 export type MonitorInfo = { year: string; role: string; co: string };
@@ -169,22 +169,24 @@ function terminal(group: THREE.Group, roles: MonitorInfo[], pickables: THREE.Obj
     c.fillStyle = green;
     c.shadowColor = "#5dffab";
     c.shadowBlur = 6;
-    c.font = "bold 48px monospace";
+    c.font = canvasFont(48);
     c.fillText("HK:~/career", 59, 95);
-    c.font = "bold 33px monospace";
-    c.fillText("SELECT A ROLE", 751, 91);
+    c.font = canvasFont(33);
+    c.textAlign = "right";
+    c.fillText("SELECT A ROLE", 1026, 91);
+    c.textAlign = "left";
     c.fillRect(54, 137, 972, 3);
     roles.forEach((role, i) => {
       const y = 213 + i * 105;
       c.fillStyle = i === selected ? green : i === hover ? "#427865" : "transparent";
       c.fillRect(48, y - 43, 985, 88);
       c.fillStyle = selected === i ? "#0c271e" : green;
-      c.font = "bold 49px monospace";
+      c.font = canvasFont(49);
       c.fillText(role.co, 91, y + 15);
       c.fillText(role.year, 790, y + 15, 214);
     });
     c.fillStyle = green;
-    c.font = "bold 42px monospace";
+    c.font = canvasFont(42);
     c.fillText("> " + roles[selected].role, 67, 741, 930);
     c.shadowBlur = 0;
     const gloss = c.createLinearGradient(290, 0, 460, 560);

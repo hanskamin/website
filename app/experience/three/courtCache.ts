@@ -31,8 +31,6 @@ export function createCourtCache(renderer: THREE.WebGLRenderer) {
         float d=texture2D(depthMap,coord).x;
         gl_FragDepth=d;
         vec4 light=texture2D(colour,coord);
-        // Focus on the server during the introduction. Only the background
-        // is sampled here, so no foreground silhouette bleeds into the rows.
         float radius=blur*smoothstep(.953,.99,d);
         if(radius>.1){
           vec2 pixel=radius/vec2(textureSize(colour,0));

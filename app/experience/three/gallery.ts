@@ -2,8 +2,6 @@ import * as THREE from "three";
 import { fetchGzip } from "../waves";
 import { randomSource } from "./turf";
 
-// tools/gallery.py writes indexed triangles with baked sky light and a joint
-// number. All seats of a given model share a draw, including during applause.
 export function readGallery(buffer: ArrayBuffer) {
   const data = new DataView(buffer);
   let offset = 0;
@@ -44,7 +42,6 @@ export function gallery(group: THREE.Group, invalidate: () => void) {
     vertexShader: `
       attribute vec3 color;
       attribute float joint;
-      // RGB dye, light at this seat, joint phase and a staff flag.
       attribute vec4 dye;
       attribute vec2 pose;
       uniform vec3 sight;

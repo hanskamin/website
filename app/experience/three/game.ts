@@ -95,7 +95,6 @@ export class Game {
     isServe: false,
     touched: false,
   };
-  // Extra downward acceleration from topspin, in metres per second squared.
   private spin = 0;
   private stroke: Stroke = "fh";
   private lastStroke: Stroke | null = null;
@@ -208,7 +207,6 @@ export class Game {
   swing() {
     if (this.paused || this.mode !== "match" || this.player.cpu) return;
     if (this.phase === "serve") {
-      // Queue a toss if the server is still walking back from the net.
       this.queuedToss = true;
       if (this.readyToServe()) this.beginToss();
       return;
@@ -236,7 +234,6 @@ export class Game {
     return Math.hypot(a.x - a.goalX, a.z - a.goalZ) < 0.34 && a.z > K.HALF_LEN;
   }
 
-  /** Predict a first-flight intercept relative to the moving player. */
   private intercept() {
     const a = this.player,
       b = this.ball;
@@ -508,7 +505,6 @@ export class Game {
     if (!this.landingOk(pr.bx, pr.bz).ok) return;
     const racketSide = a.lefty ? a.face : -a.face;
     const b = this.ball;
-    // An opponent who has followed a short ball in can cut off the reply.
     const t = (a.z + 0.52 * a.face - b.p.z) / b.v.z;
     const height = b.p.y + b.v.y * t - 0.5 * (g + this.spin) * t * t;
     const volley = a.attacking && !b.isServe && t > 0.12 && t < pr.t && height < 2.75;
@@ -518,7 +514,6 @@ export class Game {
       pr.tc = t;
     } else {
       a.attacking = false;
-      // Take short balls on the rise and follow them to the net.
       if (!b.isServe && Math.abs(pr.bz) < K.SERVICE_Z) {
         const early = this.predict(pr.bz - a.face * 3.15);
         if (early) pr = early;
@@ -565,8 +560,6 @@ export class Game {
     if (vsHuman) {
       const approaching = o.z < 7.2 || (o.vz < -3.1 && o.z < 9.9);
       if (approaching) {
-        // Mix a dipping pass with a defensive lob. The player can back up
-        // for the overhead or step in and block the pass before the bounce.
         const lob = Math.random() < 0.27 + 0.19 * stretch;
         const cross = o.x > 0.6 ? -1 : o.x < -0.6 ? 1 : Math.random() < 0.5 ? -1 : 1;
         const tx = lob
@@ -779,7 +772,6 @@ export class Game {
             : fh
               ? "fh"
               : "bh";
-        // If a ball dips or bounces during preparation, play the actual lie.
         if (actual !== this.stroke) a.rig.play(actual);
         this.stroke = actual;
         const offX = Math.max(0, Math.abs(dx) - reach * 0.72) / (reach * 0.28);
@@ -835,7 +827,6 @@ export class Game {
         gx = a.plan.sx;
         gz = a.plan.sz;
       } else if (this.phase === "rally") {
-        // Recover to the baseline or close in behind an approach shot.
         gx = clamp(this.ball.p.x * 0.18, -1.5, 1.5);
         gz = -a.face * (a.attacking ? 3.76 : K.HALF_LEN + 1.3);
         top = a.maxSpeed * (a.attacking ? 1 : 0.6);
@@ -871,7 +862,6 @@ export class Game {
       lastZ = a.z;
     a.x += a.vx * dt;
     a.z += a.vz * dt;
-    // Leave clearance for the chair and the bags on the east sideline.
     const east =
       this.mode === "match" && Math.abs(a.z) < 4.6 ? (Math.abs(a.z) < 1.8 ? 5.54 : 6.34) : K.ARENA_X - 2.35;
     a.x = clamp(a.x, -K.ARENA_X + 2.35, east);

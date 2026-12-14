@@ -148,8 +148,6 @@ export class Sfx {
       return;
     }
 
-    // A block has a short, sliced attack. An overhead has the fuller
-    // impact and reflection of a serve.
     const sample =
       stroke === "smash" ? "serve" : stroke === "fhVolley" || stroke === "bhVolley" ? "volley" : name;
     const { start, count } = takes[sample];

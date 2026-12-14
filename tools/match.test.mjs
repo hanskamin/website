@@ -94,8 +94,6 @@ test("the scoreboards agree when the server holds or is broken", () => {
   }
 });
 
-// Feed the playable game a controlled return about 150 ms from contact.
-// Use the same swing, bounce and scoring paths as the keyboard and touch UI.
 function incoming({ x = -0.7, y = 1.48, z = 3, bounces = 0, serve = false, aim = [0, 0], fps = 60 }, check) {
   const original = Math.random;
   const rigs = createPlayers();
@@ -255,8 +253,6 @@ test("the replay keeps the impact pose and restores the live point", () => {
     recorder.restore();
     expect(rigs.rival.model.racquet.position.distanceTo(live)).toBeLessThan(0.00001);
     expect(game.snapshot()).toEqual(state);
-    // Check the actual facing direction on the first live update and on
-    // the next serve. Equivalent rotations can have different Euler angles.
     const expectFacingNet = () => {
       expect(rigs.player.root.getWorldDirection(new Vector3()).z).toBeCloseTo(-1);
       expect(rigs.rival.root.getWorldDirection(new Vector3()).z).toBeCloseTo(1);

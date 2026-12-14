@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import * as K from "./constants";
-import { Builder, canvasTexture } from "./builder";
+import { Builder, canvasFont, canvasTexture } from "./builder";
 import { lawn } from "./turf";
 import { officials } from "./officials";
 import type { GameSnapshot } from "./game";
@@ -157,7 +157,7 @@ function scoreboard(b: Builder) {
     c.fillRect(0, 0, 1024, 448);
     c.fillStyle = "#fff9df";
     c.textAlign = "center";
-    c.font = "bold 60px Georgia, serif";
+    c.font = canvasFont(60);
     c.fillText("C E N T R E   C O U R T", 512, 86);
     c.fillStyle = "#c7ac6b";
     c.fillRect(40, 125, 944, 4);
@@ -165,9 +165,9 @@ function scoreboard(b: Builder) {
       const y = 244 + i * 135;
       c.fillStyle = "#fffce4";
       c.textAlign = "left";
-      c.font = "bold 70px sans-serif";
+      c.font = canvasFont(70);
       c.fillText(i ? (match ? "YOU" : "HOME") : match ? "CPU" : "AWAY", 55, y);
-      c.font = "bold 80px monospace";
+      c.font = canvasFont(80);
       c.textAlign = "center";
       [
         i ? 6 : 4,
