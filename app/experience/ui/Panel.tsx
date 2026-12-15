@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import { GlassLayer } from "@/components/liquid-glass/glass-layer";
+import { GlassLink } from "./Controls";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type PointerEvent, type ReactNode } from "react";
 
@@ -83,13 +84,15 @@ export default function Panel({
         aria-label={expanded ? "Make the panel smaller" : "Make the panel larger"}
         aria-expanded={expanded}
       >
-        <span />
+        <span data-glass-host="">
+          <GlassLayer material="tinted" swell={false} pull={false} />
+        </span>
       </button>
       <header className="panel-head">
         <h1>{title}</h1>
-        <Link href="/" className="panel-close" aria-label="Back to Centre Court">
+        <GlassLink href="/" className="panel-close" aria-label="Back to Centre Court">
           ✕
-        </Link>
+        </GlassLink>
       </header>
       <div className="panel-body">{children}</div>
     </aside>

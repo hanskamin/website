@@ -1,5 +1,6 @@
 "use client";
 
+import { Button, GlassLink } from "./Controls";
 import { useEffect, useRef } from "react";
 import { SOFTWARE_LINKS, STACK, TIMELINE } from "../content";
 
@@ -44,20 +45,28 @@ export default function SoftwarePanel({
               aria-current={i === selected ? "true" : undefined}
               onClick={() => onSelect(i)}
             >
-              <button
-                type="button"
+              <Button
                 className="career-year"
-                onClick={() => onSelect(i)}
+                size="sm"
+                pull={false}
+                aria-pressed={i === selected}
                 aria-label={`Show ${t.co} on the computer`}
               >
                 {t.year}
-              </button>
+              </Button>
               <div>
                 <h3>
                   {t.role} <span>at</span>{" "}
-                  <a href={t.link} target="_blank" rel="noreferrer">
+                  <GlassLink
+                    className="inline-link"
+                    size="sm"
+                    pull={false}
+                    href={t.link}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
                     {t.co}
-                  </a>
+                  </GlassLink>
                 </h3>
                 <p>{t.body}</p>
               </div>
@@ -89,11 +98,11 @@ export default function SoftwarePanel({
         <ul className="links">
           {SOFTWARE_LINKS.map((l) => (
             <li key={l.href}>
-              <a href={l.href} target="_blank" rel="noreferrer">
+              <GlassLink pull={false} href={l.href} target="_blank" rel="noreferrer">
                 <span className="tag">{l.tag}</span>
                 <span>{l.label}</span>
                 <span aria-hidden="true">▸</span>
-              </a>
+              </GlassLink>
             </li>
           ))}
         </ul>

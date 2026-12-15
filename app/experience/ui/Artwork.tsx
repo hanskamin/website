@@ -1,5 +1,6 @@
 "use client";
 
+import { GlassLayer } from "@/components/liquid-glass/glass-layer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RELEASES } from "../content";
 import type { MusicPlayer } from "../useYouTube";
@@ -103,7 +104,8 @@ export default function Artwork({ music }: { music: MusicPlayer }) {
           />
         )}
         <canvas ref={canvasRef} className="album-waves" aria-hidden="true" />
-        <span className="album-play" aria-hidden="true">
+        <span className="album-play" data-glass-host="" aria-hidden="true">
+          <GlassLayer material="tinted" pull={false} />
           <svg viewBox="0 0 24 24" width="30" height="30">
             <path d="M8 5 L20 12 L8 19 Z" fill="currentColor" />
           </svg>

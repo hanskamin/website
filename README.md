@@ -18,6 +18,10 @@ Court audio starts muted. Enabling sound loads recordings of shots, grass bounce
 
 Run `bun install` and `bun dev`. Run `bun test tools` for the scoring, racquet contact and spectrum timing checks. Run `bun run build` for the production build.
 
+Use `Button` and `GlassLink` from `app/experience/ui/Controls.tsx` for new controls. They use tinted glass by default. Use `material="clear"` on the light home page and `pull={false}` in scrolling lists. Set colors and spacing in `app/globals.css`. Keep a solid background color for tinted controls so they also work without WebGL.
+
+`components/liquid-glass/` contains the [Liquid Glass UI](https://liquidglass.onemorethink.dev/docs) source and MIT license. To update it, copy the files from the [button](https://liquidglass.onemorethink.dev/r/button.json) and [slider](https://liquidglass.onemorethink.dev/r/slider.json) registry entries and match their UI SDK versions.
+
 The portfolio data lives in `app/experience/content.ts`. Music uses YouTube's iframe API. Local concert photography fills in for unavailable cover art.
 
 The music page shows the cover of the current release. The bars on the cover are not random. `tools/waves.mjs` measures 32 frequency bands of each release 30 times a second and writes `public/static/waves/<id>.gz`. The page reads the file at the position of the player, so the bars move with the sound. A release without a file shows flat bars. Run the tool after you add a release. It needs `ffmpeg` and `yt-dlp`.

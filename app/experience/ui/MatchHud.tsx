@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import { Button, GlassLink } from "./Controls";
+import { GlassLayer } from "@/components/liquid-glass/glass-layer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WorldHandle } from "../three/world";
 import type { Call, GameSnapshot } from "../three/game";
@@ -238,7 +239,7 @@ export default function MatchHud({
       )}
 
       {live && (
-        <button
+        <Button
           className="pause"
           aria-label="Pause match"
           title="Pause match (P)"
@@ -248,18 +249,18 @@ export default function MatchHud({
             <rect x="4" y="2" width="3.5" height="14" rx="1" />
             <rect x="10.5" y="2" width="3.5" height="14" rx="1" />
           </svg>
-        </button>
+        </Button>
       )}
       {paused && (
         <div className="card" role="dialog" aria-label="Match paused">
           <h1>Match paused</h1>
           <div className="card-actions">
-            <button className="btn btn-primary" onClick={() => pause(false)}>
+            <Button className="btn btn-primary" onClick={() => pause(false)}>
               Resume
-            </button>
-            <Link href="/" className="btn">
+            </Button>
+            <GlassLink href="/" className="btn">
               Leave match
-            </Link>
+            </GlassLink>
           </div>
         </div>
       )}
@@ -285,17 +286,20 @@ export default function MatchHud({
 
       {live && touch && phase !== "point" && (
         <>
-          {knob ? (
-            <div className="stick" style={{ left: knob.ox, top: knob.oy }}>
-              <i style={{ transform: `translate(${knob.dx}px, ${knob.dy}px)` }} />
-            </div>
-          ) : (
-            <div className="stick stick-rest">
-              <i />
-              <span>Move</span>
-            </div>
-          )}
-          <div className="swing-pad" aria-hidden="true">
+          <div
+            className={knob ? "stick" : "stick stick-rest"}
+            style={knob ? { left: knob.ox, top: knob.oy } : undefined}
+          >
+            <i
+              data-glass-host=""
+              style={knob ? { transform: `translate(${knob.dx}px, ${knob.dy}px)` } : undefined}
+            >
+              <GlassLayer material="tinted" pull={false} swell={false} />
+            </i>
+            {!knob && <span>Move</span>}
+          </div>
+          <div className="swing-pad" aria-hidden="true" data-glass-host="">
+            <GlassLayer material="tinted" pull={false} swell={false} />
             {phase === "serve" ? "Toss" : phase === "toss" ? "Serve" : shot}
           </div>
         </>
@@ -337,12 +341,12 @@ export default function MatchHud({
                 </li>
               </ul>
               <div className="card-actions">
-                <button type="button" className="btn btn-primary" onClick={start} disabled={!world}>
+                <Button className="btn btn-primary" onClick={start} disabled={!world}>
                   {world ? "Serve it out" : "Loading…"}
-                </button>
-                <Link href="/" className="btn">
+                </Button>
+                <GlassLink href="/" className="btn">
                   Back
-                </Link>
+                </GlassLink>
               </div>
             </>
           )}
@@ -359,12 +363,12 @@ export default function MatchHud({
               : "Your opponent broke your serve on Centre Court. The fifth set goes on."}
           </p>
           <div className="card-actions">
-            <button type="button" className="btn btn-primary" onClick={start}>
+            <Button className="btn btn-primary" onClick={start}>
               Play again
-            </button>
-            <Link href="/" className="btn">
+            </Button>
+            <GlassLink href="/" className="btn">
               Back to Centre Court
-            </Link>
+            </GlassLink>
           </div>
         </div>
       )}

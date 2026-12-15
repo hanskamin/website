@@ -1,5 +1,6 @@
 "use client";
 
+import { Button, GlassLink } from "./Controls";
 import Image from "next/image";
 import { VOL_PHOTOS } from "../content";
 
@@ -44,15 +45,16 @@ export default function VolunteeringPanel({
         </div>
         <div className="photo-dots">
           {VOL_PHOTOS.map((p, i) => (
-            <button
+            <Button
               key={p.src}
-              type="button"
+              className={i === index ? "thumbnail selected" : "thumbnail"}
+              pull={false}
               aria-label={`Photograph ${i + 1}, ${captions[i]}`}
               aria-current={i === index ? "true" : undefined}
               onClick={() => onSelect(i)}
             >
               <Image src={p.src} width={108} height={72} sizes="96px" alt="" />
-            </button>
+            </Button>
           ))}
         </div>
       </section>
@@ -73,9 +75,16 @@ export default function VolunteeringPanel({
         <p className="prose">
           I have the distinct honor of serving as a national trip director for the program&rsquo;s most
           impressive participants. Each summer, I chaperone our 25 best & brightest students to the{" "}
-          <a href="https://ymcacona.org" target="_blank" rel="noopener noreferrer">
+          <GlassLink
+            className="inline-link"
+            size="sm"
+            pull={false}
+            href="https://ymcacona.org"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             Conference on National Affairs
-          </a>{" "}
+          </GlassLink>{" "}
           in Blue Ridge, NC.
         </p>
         <p className="prose prose-dim">
