@@ -405,7 +405,7 @@ export class Game {
     else if (rival >= 4 && rival - player >= 2) won = "rival";
     if (won) sub = won === "player" ? "Game, set and match" : "Eight games all";
     else if (player >= 3 && rival >= 3) {
-      sub = player === rival ? "Deuce" : `Advantage ${player > rival ? "You" : "Rival"}`;
+      sub = player === rival ? "Deuce" : `Advantage ${player > rival ? "You" : "CPU"}`;
     } else {
       const names = ["Love", "15", "30", "40"];
       sub = player === rival ? `${names[player]} all` : `${names[player]} – ${names[rival]}`;

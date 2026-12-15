@@ -468,7 +468,6 @@ export class PlayerRig {
       free = balance.clone();
 
     if (swing || volley || smash) {
-      const reverse = action === "fh" && this.look.lefty;
       const both = back && !single && !volley;
       const start: Key = [0, ready.x, ready.y, ready.z];
       const end: Key = [0.725, ready.x, ready.y, ready.z];
@@ -579,8 +578,8 @@ export class PlayerRig {
           [0.14, side * 0.531, 1.227, both ? 0.158 : -0.182],
           [0.231, side * 0.486, 0.793, 0.066],
           gripKey,
-          [0.405, reverse ? h * 0.51 : -side * 0.084, reverse ? 1.574 : 1.317, 0.626],
-          [0.508, reverse ? h * 0.433 : -side * 0.476, reverse ? 1.84 : 1.529, reverse ? 0.102 : 0.305],
+          [0.405, -side * 0.084, 1.317, 0.626],
+          [0.508, -side * 0.476, 1.529, 0.305],
           end,
         ]);
         aim = curve(t, [
@@ -589,7 +588,7 @@ export class PlayerRig {
           [0.215, side * 0.687, -0.537, -0.854],
           faceKey,
           [0.373, side * 0.126, 0.708, 0.81],
-          [0.496, reverse ? -h * 0.73 : -side * 0.796, reverse ? 0.35 : 0.48, reverse ? -0.61 : -0.642],
+          [0.496, -side * 0.796, 0.48, -0.642],
           reset,
         ]);
         if (!both)

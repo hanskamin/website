@@ -221,7 +221,7 @@ export default function MatchHud({
           </div>
           <div className="sb-row">
             <span className="sb-name">
-              <i /> Rival
+              <i /> CPU
             </span>
             <span className="sb-games">{snap.games.rival}</span>
             <span className="sb-pts">{snap.labels.rival}</span>
@@ -352,7 +352,7 @@ export default function MatchHud({
       {phase === "over" && (
         <div className="card card-result" role="dialog" aria-label="Result">
           <p className="kicker">{won ? "6–4, 6–4, 6–7, 6–7, 9–7" : "Eight games all"}</p>
-          <h1>{won ? "Game, set and match!" : "Game, rival"}</h1>
+          <h1>{won ? "Game, set and match!" : "Game, CPU"}</h1>
           <p className="prose">
             {won
               ? "You held serve to take the title at Centre Court."

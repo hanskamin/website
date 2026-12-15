@@ -229,7 +229,12 @@ test("arms stay connected and recover smoothly from strokes, misses and cancelle
           rig.play(stroke);
           advance(PlayerRig.contactTime(stroke) - dt);
           rig.contact(ball);
-          advance(0.4);
+          advance(0.2);
+          if (stroke === "fh") {
+            expect(hand * racquet.position.x).toBeLessThan(-0.25);
+            expect(racquet.position.y).toBeLessThan(1.65);
+          }
+          advance(0.2);
           advance(0.6, -6.2);
         }
         rig.play("fh", 1.8);

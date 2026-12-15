@@ -188,7 +188,7 @@ export function centreCourt(invalidate: () => void) {
       c.textAlign = "left";
       c.fillStyle = "#eceee9";
       c.font = canvasFont(85);
-      c.fillText(i ? "YOU" : "RIVAL", 67, y);
+      c.fillText(i ? "YOU" : "CPU", 67, y);
       c.textAlign = "center";
       c.font = canvasFont(104);
       [i ? 6 : 4, i ? 6 : 4, i ? 6 : 7, i ? 6 : 7, s.games[name], s.labels[name]].forEach((value, k) => {
