@@ -11,6 +11,10 @@ const compat = new FlatCompat({
 
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
+  {
+    files: ["components/liquid-glass/**"],
+    rules: { "prefer-const": ["error", { destructuring: "all" }] },
+  },
 ];
 
 export default eslintConfig;

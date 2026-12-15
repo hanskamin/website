@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "./Controls";
 import Image from "next/image";
 import { VOL_PHOTOS } from "../content";
 
@@ -44,15 +45,16 @@ export default function VolunteeringPanel({
         </div>
         <div className="photo-dots">
           {VOL_PHOTOS.map((p, i) => (
-            <button
+            <Button
               key={p.src}
-              type="button"
+              className={i === index ? "thumbnail selected" : "thumbnail"}
+              pull={false}
               aria-label={`Photograph ${i + 1}, ${captions[i]}`}
               aria-current={i === index ? "true" : undefined}
               onClick={() => onSelect(i)}
             >
               <Image src={p.src} width={108} height={72} sizes="96px" alt="" />
-            </button>
+            </Button>
           ))}
         </div>
       </section>

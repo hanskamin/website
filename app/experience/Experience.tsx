@@ -1,7 +1,7 @@
 "use client";
 
+import { Button, GlassLink } from "./ui/Controls";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { ViewId } from "./three/constants";
 import type { WorldHandle } from "./three/world";
@@ -183,7 +183,8 @@ export default function Experience() {
     <div className={`xp view-${view}${ready ? " is-ready" : ""}`}>
       <div className={`stage${failed ? " stage-fallback" : ""}`}>
         {view === "home" && (!ready || failed) && <div className="poster" aria-hidden="true" />}
-        <canvas ref={canvasRef} aria-hidden="true" />
+        {/* Home buttons mount before the camera returns and can capture the previous scene. */}
+        <canvas ref={canvasRef} aria-hidden="true" data-glass-skip={view === "home" ? "" : undefined} />
       </div>
       <div className="shade" aria-hidden="true" />
 
@@ -191,16 +192,16 @@ export default function Experience() {
         {view === "home" ? (
           <Crest />
         ) : (
-          <Link href="/" className="back">
+          <GlassLink href="/" className="back">
             <span aria-hidden="true">←</span> Centre Court
-          </Link>
+          </GlassLink>
         )}
         <div className="topbar-right">
           {music.playing && view !== "music" && (
-            <Link href="/music" className="chip chip-live">
+            <GlassLink href="/music" className="chip chip-live" aria-label={`Now playing: ${track.title}`}>
               <LiveEq music={music} />
               <span className="chip-text">{track.title}</span>
-            </Link>
+            </GlassLink>
           )}
           {view === "home" && (
             <HomeTools
@@ -213,8 +214,7 @@ export default function Experience() {
             />
           )}
           {view === "play" && !failed && (
-            <button
-              type="button"
+            <Button
               className="chip"
               aria-pressed={!muted}
               onClick={() => {
@@ -222,8 +222,8 @@ export default function Experience() {
                 setMuted((m) => !m);
               }}
             >
-              Sound {muted ? "off" : "on"}
-            </button>
+              {muted ? "Sound off" : "Sound on"}
+            </Button>
           )}
         </div>
       </header>
@@ -253,7 +253,7 @@ export default function Experience() {
       )}
       {area && (
         <Panel key={area} title={AREA[area]} expanded={expanded} onToggle={() => setExpanded((e) => !e)}>
-          {area === "music" && <MusicPanel music={music} />}
+          {area === "music" && <MusicPanel music={music} graphics={!!world} />}
           {area === "software" && <SoftwarePanel selected={roleIdx} onSelect={setRoleIdx} />}
           {area === "volunteering" && <VolunteeringPanel index={photoIdx} onSelect={pickPhoto} />}
         </Panel>

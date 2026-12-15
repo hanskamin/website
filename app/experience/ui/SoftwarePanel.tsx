@@ -1,5 +1,6 @@
 "use client";
 
+import { GlassLink } from "./Controls";
 import { useEffect, useRef } from "react";
 import { SOFTWARE_LINKS, STACK, TIMELINE } from "../content";
 
@@ -89,11 +90,11 @@ export default function SoftwarePanel({
         <ul className="links">
           {SOFTWARE_LINKS.map((l) => (
             <li key={l.href}>
-              <a href={l.href} target="_blank" rel="noreferrer">
+              <GlassLink pull={false} href={l.href} target="_blank" rel="noreferrer">
                 <span className="tag">{l.tag}</span>
                 <span>{l.label}</span>
                 <span aria-hidden="true">▸</span>
-              </a>
+              </GlassLink>
             </li>
           ))}
         </ul>

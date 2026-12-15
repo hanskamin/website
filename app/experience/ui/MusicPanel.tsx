@@ -1,18 +1,61 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { Button, GlassLink } from "./Controls";
+import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
 import { RELEASES, fmtTime } from "../content";
 import type { MusicPlayer } from "../useYouTube";
 
-export default function MusicPanel({ music }: { music: MusicPlayer }) {
+type MusicSliderProps = {
+  graphics: boolean;
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  max?: number;
+  step?: number;
+};
+
+function MusicSlider({ graphics, label, value, onChange, max = 100, step = 1 }: MusicSliderProps) {
+  if (!graphics) {
+    return (
+      <input
+        type="range"
+        aria-label={label}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(e.target.valueAsNumber)}
+      />
+    );
+  }
+  return (
+    <RangeSlider
+      label={label}
+      value={value}
+      onChange={onChange}
+      max={max}
+      step={step}
+      size="sm"
+      theme="dark"
+      color="#ffd397"
+      restFrost={0.7}
+      showValue={false}
+    />
+  );
+}
+
+export default function MusicPanel({ music, graphics }: { music: MusicPlayer; graphics: boolean }) {
   const r = RELEASES[music.index];
-  const pct = music.duration > 0 ? Math.min(100, (music.time / music.duration) * 100) : 0;
 
   return (
     <>
       <p className="lede">
         {music.unavailable && <span role="status">Player unavailable. </span>}
-        <a href={`https://www.youtube.com/watch?v=${r.id}`} target="_blank" rel="noreferrer">
+        <GlassLink
+          size="sm"
+          href={`https://www.youtube.com/watch?v=${r.id}`}
+          target="_blank"
+          rel="noreferrer"
+        >
           Listen on YouTube{" "}
           <svg
             width="13"
@@ -24,7 +67,7 @@ export default function MusicPanel({ music }: { music: MusicPlayer }) {
           >
             <path d="M3 13 13 3 M4 3H13V12" stroke="currentColor" strokeWidth="1.5" />
           </svg>
-        </a>
+        </GlassLink>
       </p>
 
       <section className="now" aria-label="Now playing">
@@ -35,29 +78,25 @@ export default function MusicPanel({ music }: { music: MusicPlayer }) {
 
           <div className="seek">
             <span>{fmtTime(music.time)}</span>
-            <input
-              type="range"
-              className="range"
-              min={0}
+            <MusicSlider
+              graphics={graphics}
+              label="Seek"
               max={music.duration || 1}
               step={0.1}
               value={Math.min(music.time, music.duration || 1)}
-              onChange={(e) => music.seek(parseFloat(e.target.value))}
-              aria-label="Seek"
-              style={{ "--p": `${pct}%` } as CSSProperties}
+              onChange={music.seek}
             />
             <span>{fmtTime(music.duration)}</span>
           </div>
 
           <div className="transport">
-            <button type="button" className="tbtn" onClick={music.prev} aria-label="Previous track">
+            <Button className="tbtn" onClick={music.prev} aria-label="Previous track">
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
                 <rect x="5" y="5" width="3" height="14" fill="currentColor" />
                 <path d="M20 5 L10 12 L20 19 Z" fill="currentColor" />
               </svg>
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               className="tbtn tbtn-play"
               onClick={music.toggle}
               aria-label={music.playing ? "Pause" : "Play"}
@@ -72,27 +111,22 @@ export default function MusicPanel({ music }: { music: MusicPlayer }) {
                   <path d="M7 4 L20 12 L7 20 Z" fill="currentColor" />
                 </svg>
               )}
-            </button>
-            <button type="button" className="tbtn" onClick={music.next} aria-label="Next track">
+            </Button>
+            <Button className="tbtn" onClick={music.next} aria-label="Next track">
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
                 <path d="M4 5 L14 12 L4 19 Z" fill="currentColor" />
                 <rect x="16" y="5" width="3" height="14" fill="currentColor" />
               </svg>
-            </button>
-            <label className="volume">
-              <span>Vol</span>
-              <input
-                type="range"
-                className="range"
-                min={0}
-                max={100}
-                step={1}
+            </Button>
+            <div className="volume">
+              <span aria-hidden="true">Vol</span>
+              <MusicSlider
+                graphics={graphics}
+                label="Volume"
                 value={music.volume}
-                onChange={(e) => music.setVolume(parseInt(e.target.value, 10))}
-                aria-label="Volume"
-                style={{ "--p": `${music.volume}%` } as CSSProperties}
+                onChange={music.setVolume}
               />
-            </label>
+            </div>
           </div>
         </div>
       </section>
@@ -106,9 +140,9 @@ export default function MusicPanel({ music }: { music: MusicPlayer }) {
             const active = i === music.index;
             return (
               <li key={rel.id}>
-                <button
-                  type="button"
-                  className="release"
+                <Button
+                  className={active ? "release selected" : "release"}
+                  pull={false}
                   aria-current={active ? "true" : undefined}
                   onClick={() => music.select(i)}
                 >
@@ -118,7 +152,7 @@ export default function MusicPanel({ music }: { music: MusicPlayer }) {
                   <span className="release-title">{rel.title}</span>
                   <span className="release-dur">{fmtTime(rel.duration)}</span>
                   <span className="release-year">{rel.year}</span>
-                </button>
+                </Button>
               </li>
             );
           })}

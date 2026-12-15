@@ -1,5 +1,5 @@
+import { Button, GlassLink } from "./Controls";
 import Image from "next/image";
-import Link from "next/link";
 import profile from "@/public/static/images/profile.jpeg";
 import { CONTACT_LINKS } from "../content";
 
@@ -50,24 +50,24 @@ export function HomeTools({
 }) {
   return (
     <>
-      <button
+      <Button
+        material="clear"
         hidden={failed}
         className="sound"
-        type="button"
         onClick={toggle}
         aria-pressed={!muted}
         aria-label="Court sound"
       >
-        <span aria-hidden="true">
+        <span className="sound-bars" aria-hidden="true">
           {[7, 14, 9, 19, 11, 6].map((h) => (
             <i key={h} style={{ height: h }} />
           ))}
         </span>
-        Sound {muted ? "off" : "on"}
-      </button>
-      <a className="email" href={CONTACT_LINKS[3].href}>
+        {muted ? "Sound off" : "Sound on"}
+      </Button>
+      <GlassLink material="clear" className="email" href={CONTACT_LINKS[3].href}>
         Get in touch <Arrow diagonal />
-      </a>
+      </GlassLink>
     </>
   );
 }
@@ -87,28 +87,28 @@ export default function HomeHud({ reset, failed }: { reset: () => void; failed: 
       </div>
       <nav className="channels" aria-label="Sections">
         {channels.map((c) => (
-          <Link key={c.href} href={c.href} className="channel">
+          <GlassLink key={c.href} material="clear" size="lg" href={c.href} className="channel">
             <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
               {c.icon}
             </svg>
             {c.name}
             <Arrow />
-          </Link>
+          </GlassLink>
         ))}
-        <Link href="/play" className="play">
+        <GlassLink href="/play" size="lg" className="play">
           <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
             <circle cx="12" cy="12" r="10.8" fill="#d6f675" stroke="none" />
             <path d="M.8 13Q12 13 11 1m2 22Q12 11 23 11" stroke="var(--forest)" strokeWidth="1.45" />
           </svg>
           Play match <Arrow />
-        </Link>
+        </GlassLink>
       </nav>
       <nav className="socials" aria-label="Find me online">
         {CONTACT_LINKS.slice(0, 3).map((l) => (
-          <a key={l.href} href={l.href} target="_blank" rel="noreferrer">
+          <GlassLink material="clear" size="sm" key={l.href} href={l.href} target="_blank" rel="noreferrer">
             {l.label}
             <Arrow diagonal />
-          </a>
+          </GlassLink>
         ))}
       </nav>
       {!failed && (
@@ -118,11 +118,11 @@ export default function HomeHud({ reset, failed }: { reset: () => void; failed: 
             <circle cx="16" cy="11.5" r="2" fill="currentColor" stroke="none" />
           </svg>
           Drag to rotate
-          <button onClick={reset} aria-label="Reset camera" title="Reset camera">
+          <Button material="clear" onClick={reset} aria-label="Reset camera" title="Reset camera">
             <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 10a8.2 8.2 0 1 1 1 7m-1-13v6h6" />
             </svg>
-          </button>
+          </Button>
         </div>
       )}
     </main>
