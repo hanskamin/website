@@ -443,14 +443,14 @@ input {
   background: rgba(216, 178, 90, 0.11);
 }
 .career-year {
-  place-self: start;
-  min-width: 65px;
-  padding-inline: 7px;
+  align-self: start;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-weight: 700;
+  font-size: 14px;
   color: var(--yellow);
-}
-.career-year[aria-pressed="true"] {
-  background: var(--yellow);
-  color: var(--forest);
 }
 .career-row h3 {
   margin: 0;
@@ -464,6 +464,14 @@ input {
   font-weight: 400;
   font-size: 11px;
   color: var(--cream-dim);
+}
+.career-row h3 a {
+  color: var(--gold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.career-row h3 a:hover {
+  color: var(--yellow);
 }
 .career-row p {
   margin: 6px 0 0;
@@ -1483,6 +1491,9 @@ input {
   font: 500 13px var(--sans);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
+}
+.career-year {
+  padding-top: 4px;
 }
 .links a,
 .tag,

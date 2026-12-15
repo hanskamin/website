@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, GlassLink } from "./Controls";
+import { GlassLink } from "./Controls";
 import { useEffect, useRef } from "react";
 import { SOFTWARE_LINKS, STACK, TIMELINE } from "../content";
 
@@ -45,28 +45,20 @@ export default function SoftwarePanel({
               aria-current={i === selected ? "true" : undefined}
               onClick={() => onSelect(i)}
             >
-              <Button
+              <button
+                type="button"
                 className="career-year"
-                size="sm"
-                pull={false}
-                aria-pressed={i === selected}
+                onClick={() => onSelect(i)}
                 aria-label={`Show ${t.co} on the computer`}
               >
                 {t.year}
-              </Button>
+              </button>
               <div>
                 <h3>
                   {t.role} <span>at</span>{" "}
-                  <GlassLink
-                    className="inline-link"
-                    size="sm"
-                    pull={false}
-                    href={t.link}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
+                  <a href={t.link} target="_blank" rel="noreferrer">
                     {t.co}
-                  </GlassLink>
+                  </a>
                 </h3>
                 <p>{t.body}</p>
               </div>
