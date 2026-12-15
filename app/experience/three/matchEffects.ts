@@ -12,7 +12,11 @@ export function park() {
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
   });
-  const sky = new THREE.Mesh(new THREE.PlaneGeometry(192, 88), new THREE.MeshBasicMaterial({ map }));
+  const sky = new THREE.Mesh(
+    new THREE.PlaneGeometry(192, 88),
+    new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
+  );
+  sky.renderOrder = -1;
   sky.position.set(0, 8, -46);
   return sky;
 }

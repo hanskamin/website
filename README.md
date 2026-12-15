@@ -31,13 +31,13 @@ node tools/waves.mjs                 # every release without a file
 node tools/waves.mjs <id> <file>     # one release, from a local audio file
 ```
 
-In `app/experience/three/`, `world.ts` owns the camera, input, and render loop. The court geometry and landscaping live in `stadium.ts`, `club.ts`, `officials.ts` and `turf.ts`. The software and volunteering rooms in `areas.ts` load on first visit. The player rigs, rules, and feedback live in `athlete.ts`, `players.ts`, `game.ts`, and `matchEffects.ts`. Software WebGL uses `courtCache.ts` to reuse depth and colour while the camera is still.
+In `app/experience/three/`, `world.ts` handles input and rendering. `camera.ts` controls the orbit and camera flight. The court geometry and landscaping live in `centreCourt.ts`, `stadium.ts`, `club.ts` and `turf.ts`. The software and volunteering rooms in `areas.ts` load on first visit. The player rigs, rules, and feedback live in `athlete.ts`, `players.ts`, `game.ts`, and `matchEffects.ts`. Software WebGL uses `courtCache.ts` to reuse depth and colour while the camera is still.
 
-The homepage shows `public/static/court.webp` during startup and when WebGL 2 is unavailable. It is a transparent still of the opening view, cropped to 70% of a 2600 × 1600 viewport at (780, 70) with a height of 1400 pixels.
+The homepage shows `public/static/court.webp` during startup and when WebGL 2 is unavailable. To regenerate it, render the opening view with reduced motion at 2600 × 1600. Save the transparent canvas crop at (780, 4) with a size of 1820 × 1480 pixels.
 
 ## Scene assets
 
-The home court is a real-time cutaway. Play loads a larger open-air stadium in `centreCourt.ts`, with a mown grass shader, singles net and live score and serve-speed displays. The cutaway is the fallback while the crowd loads. The two original athletes use procedural meshes, fabric that follows the thighs, two-segment limb solvers and separate wrist and racquet tracks. Distances are in metres.
+The home demo and Play Match share one stadium. The camera moves from the miniature view to the baseline. The grass, net, stands, lights and scoreboards stay in place. The crowd loads separately. The two original athletes use procedural meshes, fabric that follows the thighs, two-segment limb solvers and separate wrist and racquet tracks. Distances are in metres.
 
 The left-hander uses a two-handed backhand. The right-hander releases the support hand and finishes high. During the break after a winner, `replay.ts` interpolates recorded poses and restores the live animation after drawing. Reduced-motion mode and software WebGL skip replays.
 

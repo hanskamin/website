@@ -57,6 +57,7 @@ type Actor = {
 const E = 0.72;
 const F = 0.74;
 const REACH = 1.25;
+const RUN_LIMIT_X = 7.15;
 const g = K.GRAVITY;
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -456,11 +457,7 @@ export class Game {
       if (tn > 0 && tn < t) {
         const yn = b.p.y + b.v.y * tn - 0.5 * gravity * tn * tn;
         const xn = b.p.x + b.v.x * tn;
-        if (
-          Math.abs(xn) < (this.mode === "match" ? K.SINGLES_W + 0.914 : K.NET_POST_X) &&
-          yn < netHeightAt(xn) + K.BALL_R * 0.6
-        )
-          net = true;
+        if (Math.abs(xn) < K.NET_POST_X && yn < netHeightAt(xn) + K.BALL_R * 0.6) net = true;
       }
     }
     const bx = b.p.x + b.v.x * t;
@@ -472,7 +469,7 @@ export class Game {
     // height. If not, move to it before the second bounce.
     const apex = vy / g;
     let tauMax = Math.max(0.14, apex * 1.7);
-    const limit = (this.mode === "match" ? K.MATCH_Z : K.ARENA_Z) - 1.3;
+    const limit = K.MATCH_Z - 1.3;
     if (Math.abs(vz) > 0.01) tauMax = Math.min(tauMax, Math.max(0.1, (limit - Math.abs(bz)) / Math.abs(vz)));
     let tau = apex * 1.05;
     if (atZ !== undefined && Math.abs(vz) > 0.5) tau = (atZ - bz) / vz;
@@ -526,8 +523,8 @@ export class Game {
     const react = this.ball.isServe ? rnd(0.26, 0.36) : rnd(0.16, 0.28);
     const sx = clamp(
       smash ? pr.cx - racketSide * 0.21 : useFh ? fhX : bhX,
-      -K.ARENA_X + 0.8,
-      K.ARENA_X - 0.8,
+      -K.MATCH_X + 2.1,
+      K.MATCH_X - 2.1,
     );
     const sz = pr.cz - a.face * 0.46;
     a.plan = {
@@ -863,11 +860,10 @@ export class Game {
       lastZ = a.z;
     a.x += a.vx * dt;
     a.z += a.vz * dt;
-    const east =
-      this.mode === "match" && Math.abs(a.z) < 4.6 ? (Math.abs(a.z) < 1.8 ? 5.54 : 6.34) : K.ARENA_X - 2.35;
-    a.x = clamp(a.x, -K.ARENA_X + 2.35, east);
+    const east = Math.abs(a.z) < 4.6 ? (Math.abs(a.z) < 1.8 ? 5.54 : 6.34) : RUN_LIMIT_X;
+    a.x = clamp(a.x, -RUN_LIMIT_X, east);
     const zMin = 0.9;
-    const zMax = this.mode === "match" ? K.MATCH_Z - 2.6 : K.ARENA_Z - 1.6;
+    const zMax = K.MATCH_Z - 2.6;
     if (a.face < 0) a.z = clamp(a.z, zMin, zMax);
     else a.z = clamp(a.z, -zMax, -zMin);
 
@@ -912,10 +908,7 @@ export class Game {
       const f = pz / (pz - b.p.z);
       const xc = px + (b.p.x - px) * f;
       const yc = py + (b.p.y - py) * f;
-      if (
-        Math.abs(xc) < (this.mode === "match" ? K.SINGLES_W + 0.914 : K.NET_POST_X) &&
-        yc < netHeightAt(xc) + K.BALL_R * 0.6
-      ) {
+      if (Math.abs(xc) < K.NET_POST_X && yc < netHeightAt(xc) + K.BALL_R * 0.6) {
         b.p.set(xc, yc, pz > 0 ? 0.09 : -0.09);
         b.v.z *= -0.12;
         b.v.x *= 0.4;
@@ -949,8 +942,8 @@ export class Game {
     }
 
     // Backstop.
-    const lx = (this.mode === "match" ? K.MATCH_X : K.ARENA_X) - K.BALL_R;
-    const lz = (this.mode === "match" ? K.MATCH_Z : K.ARENA_Z) - K.BALL_R;
+    const lx = K.MATCH_X - K.BALL_R;
+    const lz = K.MATCH_Z - K.BALL_R;
     let wall = false;
     if (Math.abs(b.p.x) > lx) {
       b.p.x = Math.sign(b.p.x) * lx;
