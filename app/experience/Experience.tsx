@@ -183,7 +183,8 @@ export default function Experience() {
     <div className={`xp view-${view}${ready ? " is-ready" : ""}`}>
       <div className={`stage${failed ? " stage-fallback" : ""}`}>
         {view === "home" && (!ready || failed) && <div className="poster" aria-hidden="true" />}
-        <canvas ref={canvasRef} aria-hidden="true" />
+        {/* Home buttons mount before the camera returns and can capture the previous scene. */}
+        <canvas ref={canvasRef} aria-hidden="true" data-glass-skip={view === "home" ? "" : undefined} />
       </div>
       <div className="shade" aria-hidden="true" />
 
