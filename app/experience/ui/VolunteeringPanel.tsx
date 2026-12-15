@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, GlassLink } from "./Controls";
+import { Button } from "./Controls";
 import Image from "next/image";
 import { VOL_PHOTOS } from "../content";
 
@@ -75,16 +75,9 @@ export default function VolunteeringPanel({
         <p className="prose">
           I have the distinct honor of serving as a national trip director for the program&rsquo;s most
           impressive participants. Each summer, I chaperone our 25 best & brightest students to the{" "}
-          <GlassLink
-            className="inline-link"
-            size="sm"
-            pull={false}
-            href="https://ymcacona.org"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
+          <a href="https://ymcacona.org" target="_blank" rel="noopener noreferrer">
             Conference on National Affairs
-          </GlassLink>{" "}
+          </a>{" "}
           in Blue Ridge, NC.
         </p>
         <p className="prose prose-dim">

@@ -143,19 +143,10 @@ input {
   border: 1px solid #ffffff26;
   color: var(--cream);
 }
-.inline-link {
-  vertical-align: baseline;
-  padding: 0 7px;
-  height: auto;
-  border-radius: 8px;
+.prose a {
   color: var(--gold);
-  font: inherit;
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
   text-underline-offset: 3px;
-}
-.inline-link:hover {
-  text-decoration-color: currentColor;
 }
 .prose-dim {
   color: var(--cream-dim);
