@@ -5,7 +5,7 @@ import { Mesh, PerspectiveCamera, Vector3 } from "three";
 import { replay } from "../app/experience/three/replay.ts";
 import { readGallery } from "../app/experience/three/gallery.ts";
 import { Game, pointLabels } from "../app/experience/three/game.ts";
-import { createPlayers } from "../app/experience/three/players.ts";
+import { createPlayers, PlayerRig } from "../app/experience/three/players.ts";
 import { PLAYER_SCALE } from "../app/experience/three/constants.ts";
 import { randomSource } from "../app/experience/three/turf.ts";
 
@@ -120,7 +120,11 @@ function incoming({ x = -0.7, y = 1.48, z = 3, bounces = 0, serve = false, aim =
     game.setInput(...aim);
     const hint = game.shotHint;
     game.swing();
-    for (let i = 0; i < fps * 0.5 && !contact && game.phase === "rally"; i++) game.update(1 / fps);
+    for (let i = 0; i < fps * 0.5 && !contact && game.phase === "rally"; i++) {
+      const { action, age } = rigs.player;
+      game.update(1 / fps);
+      if (contact && action === rigs.player.action) expect(rigs.player.age).toBeGreaterThanOrEqual(age);
+    }
     const hoop = rigs.player.model.racquet.localToWorld(new Vector3(0, 0.461, 0));
     check({ game, hint, contact, hoop, call, lastCall: () => call });
   } finally {
@@ -174,6 +178,79 @@ test("a bounce, an unreturned serve and an unreachable lob cannot become net win
     expect(game.points.rival).toBe(1);
     expect(lastCall().title).toBe("WINNER");
   });
+});
+
+test("arms stay connected and recover smoothly from strokes, misses and cancelled tosses", () => {
+  const rigs = createPlayers();
+  try {
+    for (const fps of [30, 60, 120]) {
+      for (const rig of Object.values(rigs)) {
+        const { arms, palm, racquet } = rig.model;
+        const hand = rig.look.lefty ? 1 : -1;
+        const ball = new Vector3();
+        const dt = 1 / fps;
+        const step = (speed = 0, serving = false) => rig.update(dt, 0, 0, speed, 0, 1, ball, serving);
+        for (let i = 0; i < fps; i++) step();
+        const parts = [...arms.flatMap((arm) => [arm.upper, arm.lower]), palm, racquet];
+        const rest = parts.map((part) => part.quaternion.clone());
+        const previous = rest.map((q) => q.clone());
+        const wrists = rig.look.lefty ? [palm, racquet] : [racquet, palm];
+        const last = wrists.map((w) => w.position.clone());
+        let turn = 0,
+          speed = 0,
+          gap = 0,
+          reach = Infinity;
+        function advance(seconds, vx = 0, serving = false) {
+          for (let i = 0; i < Math.round(seconds * fps); i++) {
+            step(vx, serving);
+            parts.forEach((part, j) => {
+              turn = Math.max(turn, previous[j].angleTo(part.quaternion) / dt);
+              previous[j].copy(part.quaternion);
+            });
+            arms.forEach(({ upper, lower }, j) => {
+              const wrist = wrists[j].position;
+              const elbow = new Vector3(0, -0.31, 0).applyQuaternion(upper.quaternion).add(upper.position);
+              const end = new Vector3(0, -0.299, 0).applyQuaternion(lower.quaternion).add(lower.position);
+              gap = Math.max(gap, elbow.distanceTo(lower.position), end.distanceTo(wrist));
+              reach = Math.min(reach, wrist.distanceTo(upper.position));
+              speed = Math.max(speed, wrist.distanceTo(last[j]) / dt);
+              last[j].copy(wrist);
+            });
+          }
+        }
+        for (const stroke of ["fh", "bh", "fhVolley", "bhVolley", "smash", "serveHit"]) {
+          const high = stroke === "smash" || stroke === "serveHit";
+          ball.set(hand * (high ? 0.2 : stroke.startsWith("bh") ? -0.73 : 0.81), high ? 2.62 : 1.04, 0.46);
+          if (stroke === "serveHit") {
+            advance(0.6, 0, true);
+            rig.play("toss");
+            advance(0.65);
+          } else advance(0.4, 6.2);
+          rig.play(stroke);
+          advance(PlayerRig.contactTime(stroke) - dt);
+          rig.contact(ball);
+          advance(0.4);
+          advance(0.6, -6.2);
+        }
+        rig.play("fh", 1.8);
+        advance(0.6, -6.2);
+        advance(0.6, 0, true);
+        rig.play("toss");
+        advance(0.8);
+        rig.stop();
+        advance(0.5, 0, true);
+        advance(1);
+        expect(gap).toBeLessThan(0.00001);
+        expect(reach).toBeGreaterThan(0.2);
+        expect(turn).toBeLessThan(38);
+        expect(speed).toBeLessThan(20);
+        parts.forEach((part, j) => expect(part.quaternion.angleTo(rest[j])).toBeLessThan(0.05));
+      }
+    }
+  } finally {
+    rigs.player.dispose();
+    rigs.rival.dispose();
+  }
 });
 
 test("the support hand releases on one backhand and stays on the other", () => {

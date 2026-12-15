@@ -221,11 +221,11 @@ export class Game {
     this.stroke = stroke;
     const volley = stroke === "fhVolley" || stroke === "bhVolley";
     const windup = PlayerRig.contactTime(stroke);
-    const duration = clamp(time, windup * 0.53, windup * 1.25);
-    this.player.rig.play(stroke, windup / duration);
-    this.contactAt = this.now + duration;
+    const hitWindow = volley ? 0.295 : 0.43;
+    this.player.rig.play(stroke, windup / clamp(time, windup * 0.53, hitWindow));
+    this.contactAt = this.now + clamp(time, windup * 0.53, windup * 1.25);
     this.contactFrom = this.now + (volley ? 0.025 : stroke === "smash" ? 0.066 : 0.054);
-    this.contactTo = this.now + (volley ? 0.295 : 0.43);
+    this.contactTo = this.now + hitWindow;
     this.swingBusyUntil = this.now + (volley ? 0.34 : 0.51);
   }
 
@@ -799,6 +799,7 @@ export class Game {
       this.player.face,
       b.p,
       this.phase === "serve" || this.phase === "idle",
+      this.phase === "rally" && this.contactTo > now && b.p.z < this.player.z + 0.37,
     );
     this.rival.rig.update(dt, this.rival.x, this.rival.z, this.rival.vx, this.rival.vz, this.rival.face, b.p);
     if (b.state === "held") {
