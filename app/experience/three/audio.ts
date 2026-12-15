@@ -1,13 +1,16 @@
 import type { SoundName } from "./game";
+import type { Stroke } from "./players";
 
 // The impact recording has 500 ms per take, including its reflection tail.
 // The stereo crowd track has three short reactions and a longer one for game.
 const takes = {
-  hit: { start: 0, count: 7 },
+  hit: { start: 0, count: 5 },
+  volley: { start: 5, count: 2 },
   serve: { start: 7, count: 4 },
   bounce: { start: 11, count: 8 },
   net: { start: 19, count: 1 },
 };
+type Sample = SoundName | "volley";
 type Bank = "contacts" | "crowd" | "stands";
 type Voice = { source: AudioBufferSourceNode; gain: GainNode };
 const level = 0.83;
@@ -18,7 +21,7 @@ export class Sfx {
   private buffers = new Map<Bank, AudioBuffer>();
   private loading = new Set<Bank>();
   private requests = new AbortController();
-  private previous = new Map<SoundName, number>();
+  private previous = new Map<Sample, number>();
   private voices = new Set<Voice>();
   private ambience?: Voice;
   private active = true;
@@ -120,7 +123,7 @@ export class Sfx {
     else this.silence();
   }
 
-  private choose(name: SoundName, count: number) {
+  private choose(name: Sample, count: number) {
     const last = this.previous.get(name);
     const index =
       last === undefined
@@ -130,7 +133,7 @@ export class Sfx {
     return index;
   }
 
-  play(name: SoundName, volume: number, pan: number, distance: number) {
+  play(name: SoundName, volume: number, pan: number, distance: number, stroke?: Stroke) {
     const ctx = this.ctx;
     if (!ctx || !this.active || this.muted) return;
     const buffer = this.buffers.get(name === "applause" ? "crowd" : "contacts");
@@ -145,8 +148,10 @@ export class Sfx {
       return;
     }
 
-    const { start, count } = takes[name];
-    const offset = (start + this.choose(name, count)) * 0.5;
+    const sample =
+      stroke === "smash" ? "serve" : stroke === "fhVolley" || stroke === "bhVolley" ? "volley" : name;
+    const { start, count } = takes[sample];
+    const offset = (start + this.choose(sample, count)) * 0.5;
     const strength = name === "bounce" ? 0.78 : 1;
     const { source, gain } = this.voice(buffer, strength * volume * (1 - 0.38 * distance));
 

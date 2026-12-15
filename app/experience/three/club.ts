@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Builder, canvasTexture, signTexture } from "./builder";
+import { Builder, canvasFont, canvasTexture, signTexture } from "./builder";
 import { randomSource } from "./turf";
 
 const pi = Math.PI,
@@ -110,7 +110,7 @@ function clock() {
       c.rotate(pi / 30);
     }
     c.textAlign = "center";
-    c.font = "bold 34px Georgia";
+    c.font = canvasFont(34);
     c.fillText("SW 19", 0, 110);
     for (const [angle, length] of [
       [-1.87, 125],
@@ -136,7 +136,7 @@ function flag(union: boolean) {
       c.fillStyle = "#623b7f";
       c.fillRect(0, 0, w, h * 0.52);
       c.fillStyle = "#f6edd4";
-      c.font = "bold 69px Georgia";
+      c.font = canvasFont(69);
       c.textAlign = "center";
       c.fillText("HK", w / 2, 119);
       return;

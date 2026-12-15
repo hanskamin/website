@@ -61,8 +61,10 @@ export default function Experience() {
     let handle: WorldHandle | null = null;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    import("./three/world")
-      .then(({ createWorld }) => {
+    const family = getComputedStyle(document.body).fontFamily;
+    const fonts = [600, 700].map((weight) => document.fonts.load(`${weight} 16px ${family}`));
+    Promise.all([import("./three/world"), Promise.allSettled(fonts)])
+      .then(([{ createWorld }]) => {
         if (disposed) return;
         const small = window.innerWidth < 820;
         handle = createWorld(canvas, {

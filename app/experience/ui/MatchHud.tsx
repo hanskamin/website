@@ -20,6 +20,7 @@ export default function MatchHud({
 }) {
   const [paused, setPaused] = useState(false);
   const timing = useRef<HTMLDivElement>(null);
+  const [shot, setShot] = useState("Swing");
   const [touch, setTouch] = useState(false);
   const [knob, setKnob] = useState<{ ox: number; oy: number; dx: number; dy: number } | null>(null);
   const stick = useRef<{ id: number; ox: number; oy: number } | null>(null);
@@ -56,9 +57,17 @@ export default function MatchHud({
   }, [started, paused, pause]);
 
   useEffect(() => {
-    if (!live || phase !== "toss" || !world) return;
+    if (!live || !world || (phase !== "toss" && phase !== "rally")) return;
+    let last = "";
     let frame = 0;
     const tick = () => {
+      if (phase === "rally") {
+        const hint = world.game.shotHint;
+        if (hint !== last) {
+          last = hint;
+          setShot(hint);
+        }
+      }
       if (timing.current) timing.current.style.left = world.game.serveTiming * 100 + "%";
       frame = requestAnimationFrame(tick);
     };
@@ -126,6 +135,7 @@ export default function MatchHud({
 
   const start = () => {
     if (!world) return;
+    setShot("Swing");
     world.sfx.unlock();
     world.sfx.setActive(true);
     world.game.startMatch();
@@ -168,17 +178,27 @@ export default function MatchHud({
     setKnob(null);
   };
 
-  const act = touch ? "Tap Swing" : "Press Space";
+  const act = touch ? "Tap right" : "Press Space";
   const hint =
     phase === "serve"
       ? `${act} to toss the ball.${snap?.serveNo === 2 ? " Second serve." : ""}`
       : phase === "toss"
         ? `${act} in the green zone. Hold left or right to aim.`
         : phase === "rally"
-          ? "Run to the yellow ring. Swing as the ball arrives. Hold a direction to aim."
+          ? shot === "Smash"
+            ? "Get under the lob. Press Space to smash."
+            : shot === "Volley"
+              ? "Press Space before the bounce to volley. Hold back for a drop volley."
+              : "Move to the bounce or close in to volley. Hold a direction to aim."
           : "";
 
   const won = snap?.winner === "player";
+  const pressure =
+    snap && !snap.winner && snap.points.player >= 3 && snap.points.player > snap.points.rival
+      ? "Championship point"
+      : snap && !snap.winner && snap.points.rival >= 3 && snap.points.rival > snap.points.player
+        ? "Break point"
+        : null;
 
   return (
     <div className="match">
@@ -213,6 +233,7 @@ export default function MatchHud({
             <span className="sb-games">{snap.games.player}</span>
             <span className="sb-pts">{snap.labels.player}</span>
           </div>
+          {pressure && <div className="sb-pressure">{pressure}</div>}
         </div>
       )}
 
@@ -254,6 +275,7 @@ export default function MatchHud({
           aria-live="assertive"
           key={call.title + call.sub}
         >
+          {call.replay && <span className="replay-label">Replay</span>}
           <strong>{call.title}</strong>
           <span>{call.sub}</span>
         </div>
@@ -261,7 +283,7 @@ export default function MatchHud({
 
       {live && hint && !call && !touch && <p className="hint">{hint}</p>}
 
-      {live && touch && (
+      {live && touch && phase !== "point" && (
         <>
           {knob ? (
             <div className="stick" style={{ left: knob.ox, top: knob.oy }}>
@@ -274,23 +296,24 @@ export default function MatchHud({
             </div>
           )}
           <div className="swing-pad" aria-hidden="true">
-            {phase === "serve" ? "Toss" : phase === "toss" ? "Serve" : "Swing"}
+            {phase === "serve" ? "Toss" : phase === "toss" ? "Serve" : shot}
           </div>
         </>
       )}
 
       {phase === "idle" && (
-        <div className="card" role="dialog" aria-label="Play match">
-          <h1>Play match</h1>
+        <div className="card match-intro" role="dialog" aria-label="Play match">
+          <p className="kicker">
+            Wimbledon <span>6 July 2008</span>
+          </p>
+          <h1>The final</h1>
           {failed ? (
             <p className="prose">
               This browser cannot start 3D graphics, so the match cannot be played here.
             </p>
           ) : (
             <>
-              <p className="prose">
-                You lead 8–7 in the fifth set. It’s your serve. Win this one game to win the title.
-              </p>
+              <p className="prose">You lead 8–7 in the fifth set. Hold serve to win the title.</p>
               <ul className="controls">
                 <li>
                   <b>Move</b>
@@ -306,7 +329,11 @@ export default function MatchHud({
                 </li>
                 <li>
                   <b>Aim</b>
-                  Hold a direction while you hit
+                  Hold a direction as you swing
+                </li>
+                <li>
+                  <b>At net</b>
+                  Swing before the bounce to volley. Swing at a high lob to smash.
                 </li>
               </ul>
               <div className="card-actions">

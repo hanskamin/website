@@ -138,7 +138,10 @@ export function canvasTexture(
   return tex;
 }
 
-/** Gold serif lettering on club green: the stadium wayfinding signs. */
+export function canvasFont(size: number, weight = 700) {
+  return `${weight} ${size}px ${getComputedStyle(document.body).fontFamily}`;
+}
+
 export function signTexture(text: string, w = 1024, h = 160) {
   return canvasTexture(w, h, (ctx) => {
     ctx.fillStyle = "#0e2e22";
@@ -152,7 +155,7 @@ export function signTexture(text: string, w = 1024, h = 160) {
     let size = h * 0.52;
     const spaced = text.split("").join("  ");
     do {
-      ctx.font = `600 ${size}px Georgia, "Times New Roman", serif`;
+      ctx.font = canvasFont(size, 600);
       size -= 4;
     } while (ctx.measureText(spaced).width > w - 80 && size > 20);
     ctx.fillText(spaced, w / 2, h / 2 + 4);
