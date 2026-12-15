@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { Builder, canvasFont, canvasTexture } from "./builder";
-import { MATCH_X, MATCH_Z } from "./constants";
+import { MATCH_X, MATCH_Z, NET_POST_X } from "./constants";
 import { gallery } from "./gallery";
 import { matchLawn, randomSource } from "./turf";
-import { net } from "./stadium";
-import { park } from "./matchEffects";
+import { net, plinth, shadow } from "./stadium";
+import { buildClub } from "./club";
 import type { GameSnapshot } from "./game";
 
 const pine = 0x114134,
@@ -24,10 +24,9 @@ export function centreCourt(invalidate: () => void) {
   const b = new Builder(),
     rnd = randomSource(617);
   const people = gallery(group, invalidate);
-  const field = matchLawn();
-  const mesh = net(true);
-  moving.add(mesh);
-  group.add(field, park());
+  const club = buildClub();
+  moving.add(net(), club.pennants);
+  group.add(matchLawn(), plinth(), shadow(), club.group);
   const sections = [
     { length: 11.6, basis: frame(0, 0, -MATCH_Z), curve: false },
     ...[-1, 1].flatMap((s) => [
@@ -111,6 +110,13 @@ export function centreCourt(invalidate: () => void) {
       const y = 1.18 + row * 0.387 + (high ? 1.06 + (row - 10) * 0.067 : 0);
       run(y - 0.32, d, 0.64, 0.777, 0x122c27);
       run(y - 0.035, d, 0.069, 0.782, 0x385046);
+      if (!curve && !back) {
+        const end = Math.sign(basis.elements[12]) * length * 0.5;
+        b.sub(at(end, y / 2, d), () => {
+          b.box(0.16, y, row === 10 ? 1.85 : 0.78, pine, 0, 0, 0);
+          b.box(0.18, 0.1, 0.78, 0x588574, 0, y / 2, 0);
+        });
+      }
       if (row === 10) {
         run(y - 0.67, d - 0.55, 1.35, 0.3, deep);
         run(y - 0.32, d - 0.71, 0.26, 0.036, 0x433453);
@@ -140,13 +146,28 @@ export function centreCourt(invalidate: () => void) {
       }
     }
     run(6.15, 14.1, 12.3, 0.28, recess);
-    run(12.18, 10, 0.17, 8.7, 0x6c786f);
+    run(12.18, 10, 0.17, 8.7, 0xa4b4ab);
     run(12.18, 5.72, 0.48, 0.24, deep);
     run(12.42, 5.68, 0.076, 0.32, steel);
     run(11.55, 5.88, 0.073, 0.077, 0x7c8c84);
+    run(12.27, 14.28, 0.17, 0.19, steel);
+    run(11.82, 14.26, 0.34, 0.24, pine);
+    run(8.79, 14.24, 0.18, 0.31, 0x8e9f8d);
+    run(5.85, 14.24, 0.31, 0.29, pine);
+    run(1.12, 14.24, 2.24, 0.17, deep);
     const bays = Math.round(width(6) / 2.31);
     for (let j = 0; j < bays; j++) {
       const u = length * ((j + 0.5) / bays - 0.5);
+      b.sub(at(u, 0, 14.28), () => {
+        const w = width(14.28) / bays;
+        b.box(0.094, 0.081, 8.33, 0xd5dcd3, 0, 12.3, 4.21);
+        b.box(0.21, 11.72, 0.27, 0x255949, 0, 5.86, 0);
+        for (const y of [4.08, 7.34, 10.33]) {
+          b.box(w * 0.7, 1.95, 0.12, 0x264a4d, 0, y, -0.033);
+          b.box(w * 0.76, 0.12, 0.21, 0x779788, 0, y - 1, -0.082);
+          b.box(w * 0.7, 0.069, 0.16, pine, 0, y + 0.43, -0.089);
+        }
+      });
       b.sub(at(u, 12, 5.88), () => {
         b.box(0.11, 0.108, 8.34, steel, 0, 0, -4.17);
         b.box(0.066, 0.08, 8.52, 0x526c60, 0, -0.82, -4.16, [-0.1, 0, 0]);
@@ -188,7 +209,7 @@ export function centreCourt(invalidate: () => void) {
       c.textAlign = "left";
       c.fillStyle = "#eceee9";
       c.font = canvasFont(85);
-      c.fillText(i ? "YOU" : "CPU", 67, y);
+      c.fillText(s.mode === "match" ? (i ? "YOU" : "CPU") : (i ? "HOME" : "AWAY"), 67, y);
       c.textAlign = "center";
       c.font = canvasFont(104);
       [i ? 6 : 4, i ? 6 : 4, i ? 6 : 7, i ? 6 : 7, s.games[name], s.labels[name]].forEach((value, k) => {
@@ -307,9 +328,9 @@ export function centreCourt(invalidate: () => void) {
     c.fillStyle = gradient;
     c.fillRect(0, 0, 128, 128);
   });
-  const shadow = new THREE.MeshBasicMaterial({ map: ao, transparent: true, depthWrite: false });
+  const shadeMaterial = new THREE.MeshBasicMaterial({ map: ao, transparent: true, depthWrite: false });
   function shade(x: number, z: number, w: number, d: number) {
-    const patch = new THREE.Mesh(new THREE.PlaneGeometry(w, d), shadow);
+    const patch = new THREE.Mesh(new THREE.PlaneGeometry(w, d), shadeMaterial);
     patch.position.set(x, 0.009, z);
     patch.rotation.x = -half;
     group.add(patch);
@@ -323,25 +344,20 @@ export function centreCourt(invalidate: () => void) {
     shade(s * 4.115, -18.84, 1.19, 0.94);
     shade(s * 6.83, -18.33, 1.06, 0.83);
     shade(-9.93, s * 0.51, 1.01, 0.96);
-    shade(s * 5.029, 0, 0.45, 0.46);
+    shade(s * NET_POST_X, 0, 0.45, 0.46);
   }
   group.add(b.build());
-  let ready = false;
-  people
-    .fill()
-    .then(() => {
-      ready = true;
-    })
-    .catch(() => {});
+  const crowd = people.fill().catch(() => {});
   return {
     group,
     moving,
+    crowd,
     setScore,
     serve,
     cheer: people.cheer,
-    update: people.update,
-    get ready() {
-      return ready;
+    update(time: number, ball: THREE.Vector3, dt: number) {
+      club.update(time);
+      people.update(time, ball, dt);
     },
     dispose() {
       people.dispose();

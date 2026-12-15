@@ -38,11 +38,13 @@ function photoUrl(src: string, w: number) {
 export default function Experience() {
   const pathname = usePathname();
   const router = useRouter();
-  const view: ViewId = VIEWS[pathname.replace(/\/$/, "") || "/"] ?? "home";
+  const route = VIEWS[pathname.replace(/\/$/, "") || "/"] ?? "home";
+  const [entry] = useState(route);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [world, setWorld] = useState<WorldHandle | null>(null);
   const [ready, setReady] = useState(false);
+  const view = !ready && entry === "home" && route === "play" ? "home" : route;
   const [failed, setFailed] = useState(false);
   const [snap, setSnap] = useState<GameSnapshot | null>(null);
   const [call, setCall] = useState<Call | null>(null);
