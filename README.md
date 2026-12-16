@@ -20,7 +20,7 @@ Run `bun install` and `bun dev`. Run `bun test tools` for the scoring, racquet c
 
 Use `Button` and `GlassLink` from `app/experience/ui/Controls.tsx` for new controls. They use clear glass with zero tint by default. For a colored button, use `material="tinted"` and set its background color in `app/globals.css` so it also works without WebGL. Use `pull={false}` in scrolling lists.
 
-`components/liquid-glass/` contains the [Liquid Glass UI](https://liquidglass.onemorethink.dev/docs) source and MIT license. To update it, copy the files from the [button](https://liquidglass.onemorethink.dev/r/button.json) and [slider](https://liquidglass.onemorethink.dev/r/slider.json) registry entries and match their UI SDK versions. Keep the shader change in `engine.ts` that makes the center of clear buttons transparent.
+`components/liquid-glass/` contains the [Liquid Glass UI](https://liquidglass.onemorethink.dev/docs) source and MIT license. To update it, copy the files from the [button](https://liquidglass.onemorethink.dev/r/button.json) and [slider](https://liquidglass.onemorethink.dev/r/slider.json) registry entries and match their UI SDK versions. Keep both local changes in `engine.ts`. The shader makes clear button centers transparent. The `data-glass-no-merge` attribute keeps buttons in scrolling panels separate.
 
 The portfolio data lives in `app/experience/content.ts`. Music uses YouTube's iframe API. Local concert photography fills in for unavailable cover art.
 

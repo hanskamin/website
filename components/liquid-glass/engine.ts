@@ -2510,6 +2510,7 @@ function createEngine(): GlassEngine | null {
     for (const v of views) {
       if (v.button !== true || !v.visible) continue
       showing.add(v)
+      if (v.canvas.closest('[data-glass-no-merge]')) continue
       let m = lensOf.get(v)
       if (m === undefined) lensOf.set(v, (m = v.lens(false)))
       const at = measure(v, m)
