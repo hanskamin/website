@@ -47,6 +47,7 @@ export default function VolunteeringPanel({
           {VOL_PHOTOS.map((p, i) => (
             <Button
               key={p.src}
+              material={i === index ? "tinted" : "clear"}
               className={i === index ? "thumbnail selected" : "thumbnail"}
               pull={false}
               aria-label={`Photograph ${i + 1}, ${captions[i]}`}

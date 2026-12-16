@@ -240,6 +240,7 @@ export default function MatchHud({
 
       {live && (
         <Button
+          material="tinted"
           className="pause"
           aria-label="Pause match"
           title="Pause match (P)"
@@ -255,7 +256,7 @@ export default function MatchHud({
         <div className="card" role="dialog" aria-label="Match paused">
           <h1>Match paused</h1>
           <div className="card-actions">
-            <Button className="btn btn-primary" onClick={() => pause(false)}>
+            <Button material="tinted" className="btn btn-primary" onClick={() => pause(false)}>
               Resume
             </Button>
             <GlassLink href="/" className="btn">
@@ -341,7 +342,7 @@ export default function MatchHud({
                 </li>
               </ul>
               <div className="card-actions">
-                <Button className="btn btn-primary" onClick={start} disabled={!world}>
+                <Button material="tinted" className="btn btn-primary" onClick={start} disabled={!world}>
                   {world ? "Serve it out" : "Loading…"}
                 </Button>
                 <GlassLink href="/" className="btn">
@@ -363,7 +364,7 @@ export default function MatchHud({
               : "Your opponent broke your serve on Centre Court. The fifth set goes on."}
           </p>
           <div className="card-actions">
-            <Button className="btn btn-primary" onClick={start}>
+            <Button material="tinted" className="btn btn-primary" onClick={start}>
               Play again
             </Button>
             <GlassLink href="/" className="btn">

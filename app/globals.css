@@ -137,9 +137,11 @@ input {
   margin: 0 0 12px;
   line-height: 1.8;
 }
-/* The library samples these fills to tint the glass. They also work without WebGL. */
+/* Keep the fallback clear until the glass draws, and when WebGL is unavailable. */
 [data-glass-host] {
-  background-color: color-mix(in srgb, var(--forest), white 12%);
+  background-color: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   border: 1px solid #ffffff26;
   color: var(--cream);
 }
@@ -1045,7 +1047,6 @@ input {
 .orbit button,
 .channel {
   color: var(--forest);
-  background: #fffef7c9;
   border: 1px solid #103f3126;
 }
 .sound,

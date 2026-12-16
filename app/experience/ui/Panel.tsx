@@ -94,7 +94,9 @@ export default function Panel({
           ✕
         </GlassLink>
       </header>
-      <div className="panel-body">{children}</div>
+      <div className="panel-body" data-glass-no-merge="">
+        {children}
+      </div>
     </aside>
   );
 }
