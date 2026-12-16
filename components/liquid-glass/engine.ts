@@ -1684,7 +1684,12 @@ void main() {
   }
   // ...and the line of a blob with its own glass, in its own shade.
   glass = mix(glass, vec3(uBlobLine.w), smoothstep(-uBlobLine.x - aa, -uBlobLine.x + aa, dist) * uBlobLine.y * own);
-  vec4 col = mix(outsideCol, vec4(clamp(glass, 0.0, 1.0), 1.0), mask * cover);
+  vec4 face = vec4(clamp(glass, 0.0, 1.0), 1.0);
+  if (uTextured > 0.5 && frostCover == 0.0 && frostBlur == 0.0) {
+    // Keep the refracted rim. Through the center, show the live page under the press light.
+    face = mix(vec4(min(white, 1.0)), face, edge);
+  }
+  vec4 col = mix(outsideCol, face, mask * cover);
   // Front layer (selected labels) sits on the frosted pill and fades as the lens clears.
   vec4 fg = texture(uFront, gl_FragCoord.xy / uSize) * mask * cover * uFrost * step(0.5, uTextured);
   outColor = fg + col * (1.0 - fg.a);

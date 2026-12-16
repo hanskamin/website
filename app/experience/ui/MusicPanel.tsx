@@ -97,6 +97,7 @@ export default function MusicPanel({ music, graphics }: { music: MusicPlayer; gr
               </svg>
             </Button>
             <Button
+              material="tinted"
               className="tbtn tbtn-play"
               onClick={music.toggle}
               aria-label={music.playing ? "Pause" : "Play"}
@@ -141,6 +142,7 @@ export default function MusicPanel({ music, graphics }: { music: MusicPlayer; gr
             return (
               <li key={rel.id}>
                 <Button
+                  material="tinted"
                   className={active ? "release selected" : "release"}
                   pull={false}
                   aria-current={active ? "true" : undefined}

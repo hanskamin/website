@@ -51,7 +51,6 @@ export function HomeTools({
   return (
     <>
       <Button
-        material="clear"
         hidden={failed}
         className="sound"
         onClick={toggle}
@@ -65,7 +64,7 @@ export function HomeTools({
         </span>
         {muted ? "Sound off" : "Sound on"}
       </Button>
-      <GlassLink material="clear" className="email" href={CONTACT_LINKS[3].href}>
+      <GlassLink className="email" href={CONTACT_LINKS[3].href}>
         Get in touch <Arrow diagonal />
       </GlassLink>
     </>
@@ -87,7 +86,7 @@ export default function HomeHud({ reset, failed }: { reset: () => void; failed: 
       </div>
       <nav className="channels" aria-label="Sections">
         {channels.map((c) => (
-          <GlassLink key={c.href} material="clear" size="lg" href={c.href} className="channel">
+          <GlassLink key={c.href} size="lg" href={c.href} className="channel">
             <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
               {c.icon}
             </svg>
@@ -95,7 +94,7 @@ export default function HomeHud({ reset, failed }: { reset: () => void; failed: 
             <Arrow />
           </GlassLink>
         ))}
-        <GlassLink href="/play" size="lg" className="play">
+        <GlassLink material="tinted" href="/play" size="lg" className="play">
           <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
             <circle cx="12" cy="12" r="10.8" fill="#d6f675" stroke="none" />
             <path d="M.8 13Q12 13 11 1m2 22Q12 11 23 11" stroke="var(--forest)" strokeWidth="1.45" />
@@ -105,7 +104,7 @@ export default function HomeHud({ reset, failed }: { reset: () => void; failed: 
       </nav>
       <nav className="socials" aria-label="Find me online">
         {CONTACT_LINKS.slice(0, 3).map((l) => (
-          <GlassLink material="clear" size="sm" key={l.href} href={l.href} target="_blank" rel="noreferrer">
+          <GlassLink size="sm" key={l.href} href={l.href} target="_blank" rel="noreferrer">
             {l.label}
             <Arrow diagonal />
           </GlassLink>
@@ -118,7 +117,7 @@ export default function HomeHud({ reset, failed }: { reset: () => void; failed: 
             <circle cx="16" cy="11.5" r="2" fill="currentColor" stroke="none" />
           </svg>
           Drag to rotate
-          <Button material="clear" onClick={reset} aria-label="Reset camera" title="Reset camera">
+          <Button onClick={reset} aria-label="Reset camera" title="Reset camera">
             <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 10a8.2 8.2 0 1 1 1 7m-1-13v6h6" />
             </svg>
