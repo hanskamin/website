@@ -1325,11 +1325,11 @@ input {
   .home {
     width: auto;
     right: var(--margin);
-    justify-content: space-between;
     top: calc(11.3dvh + env(safe-area-inset-top));
     bottom: calc(9dvh + env(safe-area-inset-bottom));
   }
   .identity {
+    margin-bottom: auto;
     text-align: center;
   }
   .identity br {
@@ -1345,9 +1345,10 @@ input {
     white-space: nowrap;
   }
   .channels {
+    order: 1;
     width: min(100%, 460px);
     gap: clamp(8px, 1dvh, 12px);
-    margin-inline: auto;
+    margin: 12px auto 0;
   }
   .channel,
   .play {
@@ -1369,8 +1370,8 @@ input {
     padding-inline: clamp(7px, 2.5vw, 14px);
   }
   .orbit {
-    right: var(--margin);
-    bottom: max(38.4dvh, calc(9dvh + 172px + env(safe-area-inset-bottom)));
+    position: static;
+    align-self: flex-end;
     font-size: 0;
     gap: 0;
   }
