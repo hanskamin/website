@@ -1,25 +1,6 @@
 import * as THREE from "three";
-import { canvasTexture } from "./builder";
+import { lit, squash } from "./light";
 import type { Game } from "./game";
-
-// Overcast light above the uncovered court.
-export function park() {
-  const map = canvasTexture(16, 512, (ctx, w, h) => {
-    const sky = ctx.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, "#749ab2");
-    sky.addColorStop(0.68, "#f3ebdd");
-    sky.addColorStop(1, "#bac9bc");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, w, h);
-  });
-  const sky = new THREE.Mesh(
-    new THREE.PlaneGeometry(192, 88),
-    new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
-  );
-  sky.renderOrder = -1;
-  sky.position.set(0, 8, -46);
-  return sky;
-}
 
 // A tapered ribbon follows the last few centimetres of fast shots.
 // The history follows the actual path, so the streak bends at a bounce.
@@ -46,7 +27,9 @@ export function matchEffects() {
       varying vec2 coord;
       void main(){
         float strength=1.-abs(coord.x*2.-1.);
-        gl_FragColor=vec4(.99,1.,.45,.52*strength*coord.y*coord.y);
+        gl_FragColor=vec4(.8,.98,.14,.34*strength*coord.y*coord.y);
+        ${squash()}
+        #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
@@ -57,8 +40,8 @@ export function matchEffects() {
     sight = new THREE.Vector3();
   let active = false;
   const impact = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.011, 0.007, 0.03),
-    new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }),
+    new THREE.BoxGeometry(0.009, 0.004, 0.022),
+    lit(new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 1 })),
     14,
   );
   const blade = new THREE.Object3D();

@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { Builder, canvasFont, canvasTexture, signTexture } from "./builder";
+import { glow, lit } from "./light";
+import { foliage, growing, petunia } from "./plants";
 import { randomSource } from "./turf";
 
 const green = 0x134837,
@@ -43,7 +45,18 @@ function flag(union: boolean) {
     }
   });
   const plane = new THREE.PlaneGeometry(2.37, 1.21, 22, 4).translate(1.185, -0.605, 0);
-  return new THREE.Mesh(plane, new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide }));
+  return new THREE.Mesh(
+    plane,
+    lit(new THREE.MeshStandardMaterial({ map, roughness: 0.85, side: THREE.DoubleSide }), {
+      key: "flag",
+      thin: true,
+      // A small light at each pole.
+      ambient: "irradiance+=vec3(1.5,1.4,1.2);",
+      lamp: `
+        RE_Direct(ray,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+        reflectedLight.directDiffuse+=ray.color*material.diffuseColor*max(0.,-dot(geometryNormal,ray.direction))*.13;`,
+    }),
+  );
 }
 
 function bed(
@@ -60,38 +73,27 @@ function bed(
     b.box(length, 0.34, 0.61, green, 0, 0.18, 0);
     b.box(length, 0.084, 0.65, 0x367459, 0, 0.34, 0);
   });
-  const sprig = new Builder();
-  for (let j = 0; j < 8; j++) {
-    const a = j * 2.4;
-    sprig.add(
-      new THREE.IcosahedronGeometry(0.105, 0),
-      j % 2 ? 0x406534 : 0x6e8633,
-      [0.182 * Math.sin(a), rnd() * 0.12, 0.175 * Math.cos(a)],
-      [0.6, a, 0],
-      [1, 1.22, 0.74],
-    );
+  // Three plants, turned and scaled, fill the box.
+  for (let kind = 0; kind < 3; kind++) {
+    const count = Math.floor(length * 5);
+    const plants = growing(petunia(rnd), count);
+    for (let i = 0; i < count; i++) {
+      const size = 1.05 + 0.5 * rnd();
+      plants.setMatrixAt(
+        i,
+        frame(length * ((i + kind / 3) / count - 0.49), 0.36, (kind - 1) * 0.17 + (rnd() - 0.5) * 0.1, rnd() * 6)
+          .scale(new THREE.Vector3(size, size * (0.9 + 0.3 * rnd()), size))
+          .premultiply(basis),
+      );
+      // The colours run in drifts along the bed.
+      const drift = Math.sin((i / count) * length * 1.7 + kind) + (rnd() - 0.5) * 1.6;
+      plants.setColorAt(
+        i,
+        new THREE.Color(drift > 0.55 ? 0xf6f1ee : drift > -0.35 ? 0x6a2fa6 : [0x8d4fc0, 0xc65a94, 0x4e2a8c][Math.floor(rnd() * 3)]),
+      );
+    }
+    group.add(plants);
   }
-  for (let j = 0; j < 6; j++)
-    sprig.add(new THREE.IcosahedronGeometry(0.09, 0), 0xfff4fd, [
-      (rnd() - 0.5) * 0.32,
-      0.1 + rnd() * 0.16,
-      (rnd() - 0.5) * 0.33,
-    ]);
-  const prototype = sprig.build(),
-    count = Math.floor(length * 5);
-  const plants = new THREE.InstancedMesh(prototype.geometry, prototype.material, count);
-  for (let i = 0; i < count; i++) {
-    plants.setMatrixAt(
-      i,
-      frame(length * (i / count - 0.497), 0.42, (rnd() - 0.5) * 0.26, rnd() * 6).premultiply(basis),
-    );
-    plants.setColorAt(
-      i,
-      new THREE.Color([0xbd8ccd, 0x9960cc, 0xfff9ee, 0xd486ac, 0x7f5fb8][Math.floor(rnd() * 5)]),
-    );
-  }
-  plants.receiveShadow = true;
-  group.add(plants);
 }
 
 // The two cut faces of the miniature have glazed entry doors and climbing
@@ -100,11 +102,14 @@ function entrance(group: THREE.Group, b: Builder, basis: THREE.Matrix4, rnd: () 
   const stone = 0xddd2b6;
   b.sub(basis, () => {
     b.box(7.85, 2.26, 0.39, green, 0, 1.112, 0.172);
+    b.finish("concrete");
     for (let i = 0; i < 4; i++) {
       b.box(3.26, 0.165, 2.45 - i * 0.35, stone, 0, 0.081 + i * 0.158, 0.76 - 0.177 * i);
     }
     for (const s of [-1, 1]) {
+      b.finish("window");
       b.box(1.08, 1.87, 0.181, 0x0b201e, s * 0.557, 1.565, 0.432);
+      b.finish("paint");
       for (let k = 0; k < 5; k++) b.box(0.025, 1.525, 0.058, rail, s * (0.038 + k * 0.245), 1.584, 0.521);
       for (let k = 0; k < 4; k++) b.box(1.02, 0.029, 0.058, rail, s * 0.55, 0.831 + k * 0.505, 0.521);
       b.cyl(0.104, 0.113, 2.134, stone, s * 1.31, 1.649, 0.722);
@@ -116,19 +121,17 @@ function entrance(group: THREE.Group, b: Builder, basis: THREE.Matrix4, rnd: () 
     for (const s of [-1, 1]) {
       b.box(2.12, 0.365, 2.35, green, s * 2.79, 0.182, 1.47);
       b.box(2.17, 0.076, 2.4, rail, s * 2.79, 0.396, 1.47);
+      b.finish("leaves");
       b.sphere(1, 0x254d27, s * 2.77, 1.16, 1.56, [0.735, 1.315, 0.799]);
+      b.finish("paint");
     }
   });
-  const clusters = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(1, 0),
-    new THREE.MeshLambertMaterial(),
-    660,
-  );
+  const clusters = growing(foliage(rnd), 900);
   for (let i = 0; i < clusters.count; i++) {
     const s = i % 2 ? -1 : 1;
     const a = rnd() * Math.PI * 2;
     let x, y, z;
-    const ivy = i < 330;
+    const ivy = i < 380;
     if (ivy) {
       x = s * (1.47 + rnd() * 2.24);
       y = 0.78 + rnd() * 0.63 + rnd() * (2.55 + 0.34 * x * Math.sign(basis.elements[12]));
@@ -139,17 +142,15 @@ function entrance(group: THREE.Group, b: Builder, basis: THREE.Matrix4, rnd: () 
       z = 1.45 + Math.sin(a) * (0.854 - f * 0.45);
       y = 0.594 + f * 2.112;
     }
-    const size = 0.108 + 0.191 * rnd();
+    const size = 0.13 + 0.15 * rnd();
     clusters.setMatrixAt(
       i,
       frame(x, y, z, rnd() * 6)
-        .scale(new THREE.Vector3(size, size * 1.38, size))
+        .scale(new THREE.Vector3(size, size * 1.15, size))
         .premultiply(basis),
     );
-    clusters.setColorAt(i, new THREE.Color(ivy ? 0x5c8138 : 0x6d8b32).multiplyScalar(0.27 + rnd() * 0.83));
+    clusters.setColorAt(i, new THREE.Color().setScalar((ivy ? 0.2 : 0.35) + rnd() * 0.8));
   }
-  clusters.castShadow = true;
-  clusters.receiveShadow = true;
   group.add(clusters);
 }
 
@@ -159,7 +160,9 @@ export function buildClub() {
   const b = new Builder(),
     rnd = randomSource(748);
   for (const s of [-1, 1]) {
+    b.finish("concrete");
     b.box(14.58, 0.13, 3.42, 0x85977e, s * 18.1, 0, 18.68);
+    b.finish("paint");
     entrance(group, b, frame(s * 17.95, 0, 17.14), rnd);
     for (const side of [-1, 1]) {
       bed(b, group, rnd, 4.98, s * 17.95 + side * 4.57, 19.92, 0);
@@ -183,7 +186,7 @@ export function buildClub() {
   }
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(13, 1.21),
-    new THREE.MeshBasicMaterial({ map: signTexture("CENTRE COURT   •   2008", 1536, 147) }),
+    glow(new THREE.MeshBasicMaterial({ map: signTexture("CENTRE COURT   •   2008", 1536, 147) }), 1.1),
   );
   sign.position.set(0, -0.87, 20.53);
   group.add(sign);
