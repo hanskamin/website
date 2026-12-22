@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { Builder, canvasFont, canvasTexture } from "./builder";
+import { Builder, canvasFont, canvasTexture, type Finish } from "./builder";
 import { MATCH_X, MATCH_Z, NET_POST_X } from "./constants";
 import { gallery } from "./gallery";
+import { glow, lit } from "./light";
 import { matchLawn, randomSource } from "./turf";
 import { net, plinth, shadow } from "./stadium";
 import { buildClub } from "./club";
@@ -18,7 +19,7 @@ const pi = Math.PI,
 const frame = (x: number, y: number, z: number, yaw = 0) =>
   new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
 
-export function centreCourt(invalidate: () => void) {
+export function centreCourt(renderer: THREE.WebGLRenderer, fine: boolean, invalidate: () => void) {
   const group = new THREE.Group(),
     moving = new THREE.Group();
   const b = new Builder(),
@@ -26,7 +27,8 @@ export function centreCourt(invalidate: () => void) {
   const people = gallery(group, invalidate);
   const club = buildClub();
   moving.add(net(), club.pennants);
-  group.add(matchLawn(), plinth(), shadow(), club.group);
+  const lawn = matchLawn(renderer, fine);
+  group.add(lawn.group, plinth(), shadow(), club.group);
   const sections = [
     { length: 11.6, basis: frame(0, 0, -MATCH_Z), curve: false },
     ...[-1, 1].flatMap((s) => [
@@ -35,7 +37,8 @@ export function centreCourt(invalidate: () => void) {
     ]),
   ];
   function panel(w: number, h: number, basis: THREE.Matrix4, map: THREE.Texture, dynamic = false) {
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map }));
+    const material = map === wall ? canvas : glow(new THREE.MeshBasicMaterial({ map }), 1.6);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
     face.applyMatrix4(basis);
     (dynamic ? moving : group).add(face);
   }
@@ -75,6 +78,10 @@ export function centreCourt(invalidate: () => void) {
       c.fillRect(1004, 41 + i * 130, 8, 10);
     }
   });
+  const canvas = lit(new THREE.MeshStandardMaterial({ map: wall, roughness: 0.6 }), {
+    key: "canvas",
+    surface: "diffuseColor.rgb*=1.75;",
+  });
   for (const [section, { length, basis, curve }] of sections.entries()) {
     const at = (u: number, y: number, d: number) => {
       if (!curve) return frame(u, y, -d).premultiply(basis);
@@ -82,7 +89,8 @@ export function centreCourt(invalidate: () => void) {
       return frame(r * Math.sin(u), y, -r * Math.cos(u), -u).premultiply(basis);
     };
     const width = (d: number) => (curve ? length * (5 + d) : length);
-    const run = (y: number, d: number, h: number, depth: number, col: number) => {
+    const run = (y: number, d: number, h: number, depth: number, col: number, coat: Finish = "paint") => {
+      b.finish(coat);
       const pieces = curve ? 12 : 1;
       for (let j = 0; j < pieces; j++) {
         const p = at(length * ((j + 0.5) / pieces - 0.5), y, d);
@@ -99,6 +107,7 @@ export function centreCourt(invalidate: () => void) {
     for (let j = 0; j < panels; j++) {
       const u = length * ((j + 0.5) / panels - 0.5);
       panel(width(0) / panels + 0.04, height, at(u, height / 2, -0.012), wall);
+      b.finish("steel");
       b.sub(at(u, height, 0.055), () => {
         b.box(0.023, 0.26, 0.028, steel, 0, 0.135, 0);
         b.box(width(0) / panels + 0.043, 0.024, 0.029, steel, 0, 0.264, 0);
@@ -108,8 +117,8 @@ export function centreCourt(invalidate: () => void) {
       const high = row >= 10,
         d = 0.65 + row * 0.76 + (high ? 0.54 : 0);
       const y = 1.18 + row * 0.387 + (high ? 1.06 + (row - 10) * 0.067 : 0);
-      run(y - 0.32, d, 0.64, 0.777, 0x122c27);
-      run(y - 0.035, d, 0.069, 0.782, 0x385046);
+      run(y - 0.32, d, 0.64, 0.777, 0x2b3a34, "concrete");
+      run(y - 0.035, d, 0.069, 0.782, 0x59665c, "concrete");
       if (!curve && !back) {
         const end = Math.sign(basis.elements[12]) * length * 0.5;
         b.sub(at(end, y / 2, d), () => {
@@ -121,7 +130,7 @@ export function centreCourt(invalidate: () => void) {
         run(y - 0.67, d - 0.55, 1.35, 0.3, deep);
         run(y - 0.32, d - 0.71, 0.26, 0.036, 0x433453);
         run(y - 0.08, d - 0.53, 0.079, 0.45, 0x627567);
-        run(y + 0.18, d - 0.55, 0.029, 0.033, steel);
+        run(y + 0.18, d - 0.55, 0.029, 0.033, steel, "steel");
       }
       const n = Math.floor(width(d) / 0.522);
       const aisles = curve ? [0] : back ? [-4.21, 4.21] : [-11, -4, 4, 11];
@@ -131,13 +140,14 @@ export function centreCourt(invalidate: () => void) {
         if (back && row < 4) continue;
         if (back && row < 8 && Math.abs(u) < 1.63) continue;
         if (rnd() < 0.019) continue;
-        const lighting = (high ? 0.39 : 0.92) * (0.57 + 0.43 * Math.cos((row % 10) * 0.161));
-        people.seat(at(u, y, d), lighting);
+        people.seat(at(u, y, d));
       }
       for (const u of aisles) {
+        b.finish("concrete");
         b.sub(at(u, y, d), () => {
           b.box(0.87, 0.18, 0.401, 0x70776a, 0, 0.083, -0.19);
           b.box(0.87, 0.037, 0.39, 0x737d71, 0, 0.015, 0.189);
+          b.finish("steel");
           for (const s of [-1, 1]) {
             b.box(0.026, 0.78, 0.026, steel, s * 0.432, 0.399, 0);
             b.box(0.032, 0.031, 0.932, steel, s * 0.432, 0.79, 0, [high ? 0.54 : 0.476, 0, 0]);
@@ -148,13 +158,14 @@ export function centreCourt(invalidate: () => void) {
     run(6.15, 14.1, 12.3, 0.28, recess);
     run(12.18, 10, 0.17, 8.7, 0xa4b4ab);
     run(12.18, 5.72, 0.48, 0.24, deep);
-    run(12.42, 5.68, 0.076, 0.32, steel);
-    run(11.55, 5.88, 0.073, 0.077, 0x7c8c84);
-    run(12.27, 14.28, 0.17, 0.19, steel);
+    run(12.42, 5.68, 0.076, 0.32, steel, "steel");
+    run(11.55, 5.88, 0.073, 0.077, 0x7c8c84, "steel");
+    run(12.27, 14.28, 0.17, 0.19, steel, "steel");
     run(11.82, 14.26, 0.34, 0.24, pine);
     run(8.79, 14.24, 0.18, 0.31, 0x8e9f8d);
     run(5.85, 14.24, 0.31, 0.29, pine);
     run(1.12, 14.24, 2.24, 0.17, deep);
+    b.finish("paint");
     const bays = Math.round(width(6) / 2.31);
     for (let j = 0; j < bays; j++) {
       const u = length * ((j + 0.5) / bays - 0.5);
@@ -163,7 +174,9 @@ export function centreCourt(invalidate: () => void) {
         b.box(0.094, 0.081, 8.33, 0xd5dcd3, 0, 12.3, 4.21);
         b.box(0.21, 11.72, 0.27, 0x255949, 0, 5.86, 0);
         for (const y of [4.08, 7.34, 10.33]) {
+          b.finish("glass");
           b.box(w * 0.7, 1.95, 0.12, 0x264a4d, 0, y, -0.033);
+          b.finish("paint");
           b.box(w * 0.76, 0.12, 0.21, 0x779788, 0, y - 1, -0.082);
           b.box(w * 0.7, 0.069, 0.16, pine, 0, y + 0.43, -0.089);
         }
@@ -185,9 +198,12 @@ export function centreCourt(invalidate: () => void) {
     b.box(1.05, 0.541, 0.16, recess, j * 1.25, 3.29, -19.627);
     b.box(1.07, 0.045, 0.22, 0x35514a, j * 1.25, 3.59, -19.59);
     if (j % 3 === 0) {
+      b.finish("plastic");
       b.box(0.45, 0.25, 0.51, 0x202522, j * 1.25, 3.23, -19.47);
       b.cyl(0.109, 0.122, 0.28, 0x080f12, j * 1.25, 3.23, -19.14, [half, 0, 0]);
+      b.finish("glass");
       b.cyl(0.074, 0.073, 0.012, 0x273a46, j * 1.25, 3.23, -18.99, [half, 0, 0]);
+      b.finish("paint");
     }
   }
   const score = canvasTexture(1536, 480, () => {});
@@ -274,11 +290,11 @@ export function centreCourt(invalidate: () => void) {
     b.box(0.11, 0.034, 0.082, 0x685e45, sign * 1.75, 0.23, -19.485);
   }
   for (const s of [-1, 1]) {
-    people.seat(frame(s * 4.115, 0, -18.84, -s * 0.12), 1.16, s < 0 ? 20 : 21);
-    people.seat(frame(s * 6.83, 0, -18.33, -s * 0.31), 1, 22);
-    people.seat(frame(-10.19, 0, s * 6.4, half), 1.1, 21);
-    people.seat(frame(10.19, 0, s * 11.88, -half), 1.1, 20);
-    people.seat(frame(-9.93, 0, s * 0.51, half), 1, 22);
+    people.seat(frame(s * 4.115, 0, -18.84, -s * 0.12), s < 0 ? 20 : 21);
+    people.seat(frame(s * 6.83, 0, -18.33, -s * 0.31), 22);
+    people.seat(frame(-10.19, 0, s * 6.4, half), 21);
+    people.seat(frame(10.19, 0, s * 11.88, -half), 20);
+    people.seat(frame(-9.93, 0, s * 0.51, half), 22);
     for (const side of [-1, 1]) {
       b.box(0.077, 2.35, 0.077, pine, 6.46 + side * 0.381, 1.16, s * 0.58, [-s * 0.177, 0, 0]);
       b.box(0.081, 0.51, 0.073, pine, 6.46 + side * 0.381, 2.48, s * 0.38);
@@ -288,11 +304,14 @@ export function centreCourt(invalidate: () => void) {
     }
     b.box(0.94, 0.06, 0.079, pine, 6.46, 2.717, s * 0.38);
     const z = s * 3.4;
+    b.finish("cloth");
     b.add(new RoundedBoxGeometry(0.57, 0.39, 1.45, 3, 0.17), s === 1 ? 0x242c33 : 0xa33832, [7.13, 0.218, z]);
+    b.finish("timber");
     b.box(1.01, 0.071, 3.22, pine, 9.24, 0.44, z);
     b.box(0.067, 0.28, 3.22, 0x275343, 9.65, 0.78, z);
     for (let j = 0; j < 5; j++) b.box(0.14, 0.031, 3.24, 0x235445, 8.91 + 0.162 * j, 0.488, z);
     for (const k of [-1, 1]) {
+      b.finish("cloth");
       b.add(new RoundedBoxGeometry(0.575, 0.403, 0.046, 2, 0.021), ivory, [7.13, 0.217, z + k * 0.316]);
       b.add(
         new THREE.TorusGeometry(0.229, 0.016, 7, 22, pi),
@@ -301,12 +320,15 @@ export function centreCourt(invalidate: () => void) {
         [0, half, 0],
         [1, 0.6, 1],
       );
+      b.finish("timber");
       b.box(0.057, 0.96, 0.059, pine, 9.65, 0.48, z + k * 1.4);
       b.box(0.057, 0.44, 0.059, pine, 8.89, 0.22, z + k * 1.4);
+      b.finish("glass");
       b.cyl(0.046, 0.045, 0.23, 0x86adac, 8.72, 0.115, z + k * 0.116);
       b.cyl(0.027, 0.044, 0.046, 0xc2d4ca, 8.72, 0.25, z + k * 0.116);
       b.cyl(0.024, 0.024, 0.021, 0x3970ac, 8.72, 0.281, z + k * 0.116);
     }
+    b.finish("cloth");
     for (let j = 0; j < 3; j++)
       b.add(new RoundedBoxGeometry(0.54, 0.062, 0.74, 2, 0.03), j === 1 ? 0x514567 : ivory, [
         9.12,
@@ -314,12 +336,13 @@ export function centreCourt(invalidate: () => void) {
         z + 0.33,
       ]);
   }
+  b.finish("timber");
   b.box(0.49, 0.071, 0.8, deep, 6.26, 1.93, 0);
   b.box(0.96, 0.113, 0.93, pine, 6.49, 2.29, 0);
   b.box(0.095, 0.72, 0.92, deep, 6.89, 2.63, 0);
   b.box(0.35, 0.065, 0.84, ivory, 6.018, 2.676, 0);
   b.box(0.24, 0.042, 0.312, 0x15252c, 6.08, 2.78, 0, [0, 0, 0.43]);
-  people.seat(frame(6.47, 1.96, 0, -half), 1.05, 23);
+  people.seat(frame(6.47, 1.96, 0, -half), 23);
   const ao = canvasTexture(128, 128, (c) => {
     const gradient = c.createRadialGradient(64, 64, 0, 64, 64, 64);
     gradient.addColorStop(0, "#03160bc1");
@@ -328,7 +351,9 @@ export function centreCourt(invalidate: () => void) {
     c.fillStyle = gradient;
     c.fillRect(0, 0, 128, 128);
   });
-  const shadeMaterial = new THREE.MeshBasicMaterial({ map: ao, transparent: true, depthWrite: false });
+  const shadeMaterial = glow(
+    new THREE.MeshBasicMaterial({ map: ao, transparent: true, depthWrite: false, opacity: fine ? 0.4 : 0.8 }),
+  );
   function shade(x: number, z: number, w: number, d: number) {
     const patch = new THREE.Mesh(new THREE.PlaneGeometry(w, d), shadeMaterial);
     patch.position.set(x, 0.009, z);
@@ -355,12 +380,14 @@ export function centreCourt(invalidate: () => void) {
     setScore,
     serve,
     cheer: people.cheer,
+    follow: lawn.follow,
     update(time: number, ball: THREE.Vector3, dt: number) {
       club.update(time);
       people.update(time, ball, dt);
     },
     dispose() {
       people.dispose();
+      lawn.dispose();
       group.add(moving);
       group.traverse((o) => {
         if (o instanceof THREE.Mesh) {

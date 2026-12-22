@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { athlete } from "./athlete";
+import { athlete, type Model } from "./athlete";
 
 export type Stroke = "fh" | "bh" | "fhVolley" | "bhVolley" | "smash";
 export type AnimName = "toss" | "serveHit" | Stroke;
@@ -19,8 +19,8 @@ class ArmMotion {
 
   update(
     dt: number,
-    arm: ReturnType<typeof athlete>["arms"][number],
-    torso: THREE.Mesh,
+    arm: Model["arms"][number],
+    torso: THREE.Object3D,
     side: number,
     hand: THREE.Vector3,
     power: number,
@@ -71,8 +71,8 @@ class ArmMotion {
 // A two-segment limb with a preferred elbow/knee direction. Project that
 // direction onto the circle of possible joints for the requested endpoint.
 function solve(
-  upper: THREE.Mesh,
-  lower: THREE.Mesh,
+  upper: THREE.Object3D,
+  lower: THREE.Object3D,
   start: THREE.Vector3,
   end: THREE.Vector3,
   pole: THREE.Vector3,
@@ -118,6 +118,11 @@ function curve(time: number, frames: Key[]) {
   return vec(value(1), value(2), value(3));
 }
 
+export type Wear = {
+  fit?: (model: Model, root: THREE.Object3D, dt: number) => void;
+  dispose: () => void;
+};
+
 const strokeTime = {
   fh: 0.3,
   bh: 0.3,
@@ -130,7 +135,8 @@ const strokeTime = {
 export class PlayerRig {
   readonly root = new THREE.Group();
   readonly look: { lefty: boolean };
-  private readonly model: ReturnType<typeof athlete>;
+  private readonly model: Model;
+  private wear: Wear[] = [];
   private readonly hand: number;
   private readonly offHand = vec();
   private readonly hit = vec();
@@ -159,9 +165,9 @@ export class PlayerRig {
   constructor(lefty: boolean) {
     this.look = { lefty };
     this.hand = lefty ? 1 : -1;
-    this.model = athlete(lefty);
+    this.model = athlete();
     const { head, body, hips, arms, legs, racquet } = this.model;
-    this.root.add(body, head, hips, racquet, this.model.kit.mesh, this.model.palm, this.model.fingers);
+    this.root.add(body, head, hips, racquet, this.model.palm, this.model.fingers);
     arms.forEach((a) => this.root.add(a.upper, a.lower));
     legs.forEach((l) => this.root.add(l.thigh, l.shin, l.shoe));
   }
@@ -171,8 +177,16 @@ export class PlayerRig {
   splitStep() {
     this.splitAt = this.time;
   }
-  fitClothing() {
-    this.model.kit.fit(this.model.hips, this.model.legs);
+  /** Add something visible that follows the parts of the rig. */
+  dress(wear: Wear) {
+    this.wear.push(wear);
+  }
+  /** Move the visible figure to the current pose. */
+  fit(dt: number) {
+    for (const w of this.wear) w.fit?.(this.model, this.root, dt);
+  }
+  get racquet() {
+    return this.model.racquet;
   }
   get shoes() {
     return this.model.legs.map((leg) => leg.shoe);
@@ -205,12 +219,8 @@ export class PlayerRig {
     return out.copy(this.offHand).applyMatrix4(this.root.matrixWorld);
   }
   dispose() {
-    this.root.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
-        o.geometry.dispose();
-        o.material.dispose();
-      }
-    });
+    for (const w of this.wear) w.dispose();
+    this.wear = [];
   }
 
   update(

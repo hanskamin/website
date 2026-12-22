@@ -5,10 +5,25 @@ import { CameraPose, homeAngle, homeTilt, intro } from "./camera";
 import { centreCourt } from "./centreCourt";
 import { buildAreas, sets, type Pick, type MonitorInfo } from "./areas";
 import { createPlayers } from "./players";
+import { dressPlayers } from "./figure";
+import { racquet } from "./racquet";
 import { Game, type Call, type GameSnapshot } from "./game";
 import { createCourtCache } from "./courtCache";
-import { matchEffects, park } from "./matchEffects";
+import { matchEffects } from "./matchEffects";
+import {
+  createSun,
+  glow,
+  light,
+  lit,
+  loadProbes,
+  setFilmed,
+  setShadowTaps,
+} from "./light";
+import { BLURRED, createMotion } from "./motion";
+import { createFilm } from "./film";
+import { createSky } from "./sky";
 import { canvasTexture } from "./builder";
+import { noiseField } from "./turf";
 import { replay } from "./replay";
 import { Sfx } from "./audio";
 
@@ -63,44 +78,53 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const debug = gl.getExtension("WEBGL_debug_renderer_info");
   const software =
     debug && /swiftshader|llvmpipe|software/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
-  const layer = createCourtCache(renderer);
-  const cache = software ? layer : null;
   const lowPower = coarse || window.innerWidth < 820 || !!software;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowPower ? 1.5 : 2));
+  const hdr = !software && !!gl.getExtension("EXT_color_buffer_float");
+  gl.getExtension("OES_texture_float_linear");
+  setShadowTaps(software ? 4 : lowPower ? 8 : 18);
+  setFilmed(hdr);
+  const sharpest = Math.min(window.devicePixelRatio, lowPower ? 1.5 : 2);
+  let density = sharpest;
+  let sharpness = 1;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.NoToneMapping;
-
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // The film pass does the tone curve. This one is for the direct path without it.
+  const curve = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = curve;
+  renderer.toneMappingExposure = 0.62;
+  renderer.shadowMap.enabled = false;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(31, 1.6, 0.3, 900);
+  const sun = createSun(renderer, {
+    still: software ? 1024 : lowPower ? 2048 : 4096,
+    moving: software ? 512 : lowPower ? 1024 : 2048,
+  });
+  const film = hdr
+    ? createFilm(renderer, {
+        samples: 4,
+        occlusion: !lowPower,
+        haze: !lowPower,
+        blur: !lowPower && !opts.reducedMotion,
+        focus: !lowPower,
+      })
+    : null;
+  const cache = software ? createCourtCache(renderer) : null;
+  const motion = film && !lowPower && !opts.reducedMotion ? createMotion(renderer) : null;
+  const sky = createSky(renderer);
+  scene.environment = sky.reflections;
+  loadProbes().then(
+    () => cache?.invalidate(),
+    () => {},
+  );
 
-  // A high afternoon sun.
-  const skyLight = new THREE.HemisphereLight(0xe3edff, 0xc8bba6, 1.58);
-  const rim = new THREE.DirectionalLight(0xffefd8, 1.19);
-  rim.position.set(16, 11, 12);
-  scene.add(skyLight, rim);
-  const sun = new THREE.DirectionalLight(0xfff8f1, 1.14);
-  sun.position.set(-18, 39, -11);
-  sun.castShadow = true;
-  const sc = sun.shadow.camera;
-  sc.left = -26;
-  sc.right = 26;
-  sc.top = 26;
-  sc.bottom = -26;
-  sc.near = 5;
-  sc.far = 150;
-  sc.updateProjectionMatrix();
-  sun.shadow.mapSize.setScalar(lowPower ? 1536 : 3072);
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.025;
-  scene.add(sun, sun.target);
-
-  const court = centreCourt(() => cache?.invalidate());
+  const court = centreCourt(renderer, !lowPower, () => {
+    stale = true;
+    cache?.invalidate();
+  });
+  // The stands cast a new shadow when the crowd arrives.
+  let stale = true;
   const grounds = court.group;
-  const sky = park();
-  grounds.add(sky);
+  grounds.add(sky.dome);
   scene.add(grounds);
   const areas = buildAreas(opts);
   scene.add(areas.group);
@@ -108,33 +132,68 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const rigs = createPlayers();
   const movers = new THREE.Group();
   movers.add(rigs.player.root, rigs.rival.root, court.moving);
+
   scene.add(movers);
+  racquet(rigs.player);
+  racquet(rigs.rival);
+  let alive = true;
+  let dressed = false;
+  dressPlayers(rigs, () => alive)
+    .catch(() => {})
+    .then(() => {
+      dressed = true;
+    });
 
   // Ball, its ground shadow, and the landing marker.
   const felt = canvasTexture(512, 256, (c, w, h) => {
-    c.fillStyle = "#edff2e";
+    c.fillStyle = "#d3ee24";
     c.fillRect(0, 0, w, h);
-    c.strokeStyle = "#fafae4";
-    c.lineWidth = 6;
+    c.strokeStyle = "#f1f1df";
+    c.lineWidth = 9;
     c.beginPath();
     for (let i = 0; i <= w; i++) c.lineTo(i, h * (0.5 + 0.27 * Math.sin((4 * Math.PI * i) / w)));
     c.stroke();
   });
+  const fuzz = noiseField(128, 77);
   const ball = new THREE.Mesh(
     new THREE.SphereGeometry(K.BALL_R, 28, 18),
-    new THREE.MeshLambertMaterial({ map: felt, emissive: 0x555c03 }),
+    lit(new THREE.MeshStandardMaterial({ map: felt, roughness: 0.95 }), {
+      key: "ball",
+      range: "play",
+      uniforms: { field: { value: fuzz } },
+      fragmentHead: "uniform sampler2D field;",
+      surface: `
+        vec4 nap=texture2D(field,vMapUv*vec2(3.,1.5))-.5;
+        diffuseColor.rgb*=1.+nap.x*.35;`,
+      normal: "normal=normalize(normal+(nap.yzw)*.55);",
+      sun: `
+        RE_Direct(ray,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+        // The nap catches light past the terminator and around the rim.
+        float side_=dot(geometryNormal,ray.direction);
+        float rim_=pow(1.-saturate(dot(geometryNormal,geometryViewDir)),2.5);
+        reflectedLight.directDiffuse+=ray.color*diffuseColor.rgb*(.07*smoothstep(-.5,.4,side_)+.13*rim_*smoothstep(-.7,.3,side_));`,
+    }),
   );
+  ball.layers.enable(BLURRED);
   movers.add(ball);
+  const soft = canvasTexture(128, 128, (c) => {
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 63);
+    g.addColorStop(0, "#061503");
+    g.addColorStop(0.43, "#061503b8");
+    g.addColorStop(1, "#06150300");
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  });
   const blob = new THREE.Mesh(
-    new THREE.CircleGeometry(0.069, 20),
-    new THREE.MeshBasicMaterial({ color: 0x0c1a08, transparent: true, opacity: 0.45, depthWrite: false }),
+    new THREE.PlaneGeometry(0.27, 0.27),
+    glow(new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false })),
   );
   blob.rotation.x = -Math.PI / 2;
   blob.renderOrder = 3;
   movers.add(blob);
   const marker = new THREE.Mesh(
     new THREE.RingGeometry(0.335, 0.381, 64),
-    new THREE.MeshBasicMaterial({ color: 0xf4cf2a, transparent: true, opacity: 0.8, depthWrite: false }),
+    glow(new THREE.MeshBasicMaterial({ color: 0xf4cf2a, transparent: true, opacity: 0.8, depthWrite: false }), 2),
   );
   marker.rotation.x = -Math.PI / 2;
   marker.position.y = 0.03;
@@ -145,18 +204,10 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const effects = matchEffects();
   movers.add(effects.group);
   const sfx = new Sfx();
-  const soft = canvasTexture(128, 128, (c) => {
-    const g = c.createRadialGradient(64, 64, 0, 64, 64, 63);
-    g.addColorStop(0, "#061503");
-    g.addColorStop(0.43, "#061503b8");
-    g.addColorStop(1, "#06150300");
-    c.fillStyle = g;
-    c.fillRect(0, 0, 128, 128);
-  });
   const contact = [rigs.player, rigs.rival].map(() => {
     const shadow = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
-      new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false, opacity: 0.56 }),
+      glow(new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false, opacity: lowPower ? 0.42 : 0.2 })),
     );
     shadow.rotation.x = -Math.PI / 2;
     shadow.scale.set(1.4, 0.98, 1);
@@ -167,11 +218,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
     rig.shoes.map((shoe) => {
       const shade = new THREE.Mesh(
         new THREE.PlaneGeometry(0.3, 0.54),
-        new THREE.MeshBasicMaterial({
-          map: soft,
-          transparent: true,
-          depthWrite: false,
-        }),
+        glow(new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false })),
       );
       shade.rotation.x = -Math.PI / 2;
       movers.add(shade);
@@ -318,8 +365,8 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       cur.copy(goal);
     }
     cur.apply(camera, width, height);
-    sky.material.opacity = THREE.MathUtils.smoothstep(cur.play, 0.55, 0.95);
-    sky.visible = sky.material.opacity > 0;
+    sky.opacity.value = THREE.MathUtils.smoothstep(cur.play, 0.55, 0.95);
+    sky.dome.visible = sky.opacity.value > 0;
   };
 
   const setView = (v: ViewId, instant = false) => {
@@ -417,24 +464,88 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
     const parent = canvas.parentElement ?? canvas;
     width = Math.max(1, parent.clientWidth);
     height = Math.max(1, parent.clientHeight);
+    // A very large window has more pixels than the film passes can draw in time.
+    density = Math.min(sharpest, Math.max(1, Math.sqrt(7e6 / (width * height))));
+    renderer.setPixelRatio(density * sharpness);
     renderer.setSize(width, height, false);
   };
   resize();
+  // When the graphics card cannot follow, lower the resolution. When a step does not
+  // help, something else is slow, so take the step back and stop.
+  const pace = { wait: 0.8, time: 0, frames: 0, before: 0, last: 1, lean: false, done: !!software };
+  const keepPace = (seconds: number) => {
+    if (pace.done || !ready || seconds > 0.25) return;
+    if (pace.wait > 0) {
+      pace.wait -= seconds;
+      return;
+    }
+    pace.time += seconds;
+    pace.frames++;
+    if (pace.time < 0.7 || pace.frames < 8) return;
+    const mean = pace.time / pace.frames;
+    pace.time = pace.frames = 0;
+    const helped = !pace.before || mean < pace.before * 0.94;
+    if (helped && mean < 1 / 52) return;
+    if (!helped) {
+      sharpness = pace.last;
+      pace.done = true;
+    } else {
+      pace.before = mean;
+      pace.last = sharpness;
+      if (density > 1.4 && film?.relax()) return;
+      const least = Math.min(1, 0.8 / density);
+      if (sharpness <= least) {
+        // The last step: no lens blur and no shutter blur.
+        pace.lean = pace.done = true;
+        return;
+      }
+      sharpness = Math.max(least, sharpness * THREE.MathUtils.clamp(Math.sqrt(1 / 60 / mean), 0.7, 0.9));
+    }
+    pace.wait = 0.15;
+    resize();
+  };
   const ro = new ResizeObserver(resize);
   ro.observe(canvas.parentElement ?? canvas);
 
   computeGoal(goal);
   cur.copy(goal);
 
+  // tools/light.mjs measures the bounced light through this.
+  if (process.env.NODE_ENV === "development") {
+    const baker = import("./bake");
+    Object.assign(window, {
+      __stage: {
+        renderer,
+        scene,
+        camera,
+        grounds,
+        light,
+        film,
+        frame: () => frame(),
+        pace,
+        bake: async () => {
+          renderer.setAnimationLoop(null);
+          const { bake } = await baker;
+          const data = await bake(renderer, scene, movers, sky.dome, sky.opacity);
+          renderer.setAnimationLoop(frame);
+          return data;
+        },
+      },
+    });
+  }
+
   // ── Loop ───────────────────────────────────────────────────────────────
   const clock = new THREE.Clock();
+  const subject = new THREE.Vector3();
+  let wasReplaying = false;
   let ready = false;
   let crowdLoaded = false;
   court.crowd.then(() => {
     crowdLoaded = true;
   });
   const frame = () => {
-    const dt = Math.min(clock.getDelta(), 0.1);
+    const wait = clock.getDelta();
+    const dt = Math.min(wait, 0.1);
     elapsed += dt;
     if (view === "music") {
       // The canvas is hidden on the music page.
@@ -445,6 +556,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       return;
     }
     const inside = areas.group.visible;
+    if (!inside) keepPace(wait);
     grounds.visible = !inside;
     movers.visible = !inside;
     if (inside) areas.update(dt, opts.reducedMotion ? 0 : elapsed);
@@ -460,10 +572,10 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
     ball.position.copy(game.now === impactAt ? impactPoint : b.p);
     const matchScale = b.state === "held" ? 1 : 1.29 + 0.77 * THREE.MathUtils.smoothstep(10 - b.p.z, 0, 23);
     ball.scale.setScalar(THREE.MathUtils.lerp(3.25, matchScale, cur.play));
-    const replaying = view === "play" && replayCamera?.show(camera, ball);
+    const replaying = !!(view === "play" && replayCamera?.show(camera, ball));
     contact.forEach((shadow, i) => {
       const a = i ? game.rival : game.player;
-      if (!inside) a.rig.fitClothing();
+      if (!inside) a.rig.fit(game.paused ? 0 : dt);
       a.rig.root.scale.setScalar(THREE.MathUtils.lerp(1.11, K.PLAYER_SCALE, cur.play));
       if (cache) {
         shadow.scale.set(1.06, 1.79, 1);
@@ -482,7 +594,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
         .multiplyScalar(rig.root.scale.x)
         .applyQuaternion(rig.root.quaternion)
         .add(rig.root.position);
-      shade.material.opacity = 0.79 * (1 - THREE.MathUtils.smoothstep(shoe.position.y, 0.084, 0.219));
+      shade.material.opacity = (lowPower ? 0.7 : 0.45) * (1 - THREE.MathUtils.smoothstep(shoe.position.y, 0.084, 0.219));
       shade.position.y = 0.016;
       shade.rotation.z = shoe.rotation.y + rig.root.rotation.y;
     }
@@ -494,7 +606,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
     blob.position.set(ball.position.x, 0.02, ball.position.z);
     const hgt = Math.max(0, ball.position.y - K.BALL_R);
     blob.scale.setScalar(1 + hgt * 0.18);
-    (blob.material as THREE.MeshBasicMaterial).opacity = 0.5 / (1 + hgt * 0.5);
+    blob.material.opacity = (lowPower ? 0.7 : 0.5) / (1 + hgt * (lowPower ? 0.5 : 1.6));
     marker.visible = game.marker.visible && view === "play";
     if (marker.visible) {
       marker.position.x = game.marker.x;
@@ -502,12 +614,45 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       marker.scale.setScalar(1 + 0.12 * Math.sin(elapsed * 9));
     }
 
-    const focus = replaying ? 0.62 : THREE.MathUtils.smoothstep(opening * cur.play, 0.72, 1);
-    if (!inside && (cache || (focus > 0 && !lowPower))) {
-      layer.render(scene, camera, grounds, movers, focus, !cache);
-    } else renderer.render(scene, camera);
+    const close = THREE.MathUtils.smoothstep(opening * cur.play, 0.6, 1);
+    renderer.toneMapping = inside ? THREE.NoToneMapping : curve;
+    if (inside) renderer.render(scene, camera);
+    else {
+      light.clock.value = game.now;
+      light.ballShade.value.set(...ball.position.toArray(), K.BALL_R * ball.scale.x);
+      scene.updateMatrixWorld();
+      if (stale) {
+        stale = false;
+        sun.still(scene);
+      }
+      sun.moving(scene, [rigs.player.root, rigs.rival.root]);
+      court.follow(camera);
+      if (film) {
+        const near = replaying || close > 0;
+        subject.copy(replaying ? replayCamera!.centre : game.player.rig.root.position).setY(1.1);
+        const cut = replaying !== wasReplaying;
+        film.render(
+          scene,
+          camera,
+          {
+            play: cur.play,
+            focus: near ? subject.distanceTo(camera.position) : 17,
+            aperture: pace.lean ? 0 : replaying ? 0.5 : 0.8 * close,
+            dt: game.paused ? 0 : dt,
+            cut,
+          },
+          motion && !pace.lean
+            ? (depth, out, now, before) => motion.draw(scene, camera, depth, out, now, before)
+            : undefined,
+        );
+        motion?.keep([movers]);
+        wasReplaying = replaying;
+      } else if (cache) cache.render(scene, camera, grounds, movers);
+      else renderer.render(scene, camera);
+    }
     if (replaying) replayCamera?.restore();
-    if (!ready && (view !== "home" || crowdLoaded || elapsed >= 0.6 || drag)) {
+    const complete = view === "home" ? (crowdLoaded && dressed) || elapsed >= 1.6 : inside || dressed || elapsed >= 4;
+    if (!ready && (complete || drag)) {
       ready = true;
       opts.onReady();
     }
@@ -540,6 +685,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
     game,
     sfx,
     dispose: () => {
+      alive = false;
       renderer.setAnimationLoop(null);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pointermove", onPointerMove);
@@ -566,11 +712,15 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       ball.material.dispose();
       blob.material.dispose();
       marker.material.dispose();
-      sun.shadow.dispose();
+      sun.dispose();
+      sky.dispose();
+      film?.dispose();
+      motion?.dispose();
+      fuzz.dispose();
       ball.geometry.dispose();
       blob.geometry.dispose();
       marker.geometry.dispose();
-      layer.dispose();
+      cache?.dispose();
       renderer.dispose();
     },
   };

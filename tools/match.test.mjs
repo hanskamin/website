@@ -361,11 +361,11 @@ test("the shipped Blender models contain valid faces and articulated joints", as
   const file = Bun.file(new URL("../public/static/sets/gallery.mesh.gz", import.meta.url));
   const raw = Bun.gunzipSync(new Uint8Array(await file.arrayBuffer()));
   const figures = readGallery(raw.slice().buffer);
-  expect(figures).toHaveLength(24);
+  expect(figures).toHaveLength(48);
   for (const [i, figure] of figures.entries()) {
     const tags = new Set(figure.attributes.joint.array);
     expect(tags.has(1)).toBe(true);
-    if (i < 20) expect(tags.has(2) && tags.has(3)).toBe(true);
+    if (i % 24 < 20) expect(tags.has(2) && tags.has(3)).toBe(true);
     expect(Math.max(...figure.index.array)).toBeLessThan(figure.attributes.position.count);
     figure.dispose();
   }

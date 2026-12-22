@@ -35,6 +35,8 @@ export function replay(game: Game) {
     });
   }
   return {
+    /** The place of the stroke. */
+    centre,
     hit() {
       impact = game.now;
       hitter = game.ball.lastHit;
