@@ -49,7 +49,10 @@ function flag(union: boolean) {
     plane,
     lit(new THREE.MeshStandardMaterial({ map, roughness: 0.85, side: THREE.DoubleSide }), {
       key: "flag",
-      sun: `
+      thin: true,
+      // A small light at each pole.
+      ambient: "irradiance+=vec3(1.5,1.4,1.2);",
+      lamp: `
         RE_Direct(ray,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
         reflectedLight.directDiffuse+=ray.color*material.diffuseColor*max(0.,-dot(geometryNormal,ray.direction))*.13;`,
     }),
@@ -103,9 +106,10 @@ function entrance(group: THREE.Group, b: Builder, basis: THREE.Matrix4, rnd: () 
     for (let i = 0; i < 4; i++) {
       b.box(3.26, 0.165, 2.45 - i * 0.35, stone, 0, 0.081 + i * 0.158, 0.76 - 0.177 * i);
     }
-    b.finish("paint");
     for (const s of [-1, 1]) {
+      b.finish("window");
       b.box(1.08, 1.87, 0.181, 0x0b201e, s * 0.557, 1.565, 0.432);
+      b.finish("paint");
       for (let k = 0; k < 5; k++) b.box(0.025, 1.525, 0.058, rail, s * (0.038 + k * 0.245), 1.584, 0.521);
       for (let k = 0; k < 4; k++) b.box(1.02, 0.029, 0.058, rail, s * 0.55, 0.831 + k * 0.505, 0.521);
       b.cyl(0.104, 0.113, 2.134, stone, s * 1.31, 1.649, 0.722);
@@ -182,7 +186,7 @@ export function buildClub() {
   }
   const sign = new THREE.Mesh(
     new THREE.PlaneGeometry(13, 1.21),
-    glow(new THREE.MeshBasicMaterial({ map: signTexture("CENTRE COURT   •   2008", 1536, 147) }), 1.5),
+    glow(new THREE.MeshBasicMaterial({ map: signTexture("CENTRE COURT   •   2008", 1536, 147) }), 1.1),
   );
   sign.position.set(0, -0.87, 20.53);
   group.add(sign);

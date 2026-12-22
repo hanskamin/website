@@ -12,7 +12,7 @@ const tmpP = new THREE.Vector3();
 const tmpS = new THREE.Vector3();
 
 // Roughness, metalness and the pattern in `finish()`: 0 paint, 1 concrete, 2 cloth,
-// 3 bare metal, 4 timber, 5 glass, 6 leaves.
+// 3 bare metal, 4 timber, 5 glass, 6 leaves, 7 glass with a lit room behind it.
 const FINISH = {
   paint: [0.42, 0, 0],
   concrete: [0.9, 0, 1],
@@ -22,6 +22,7 @@ const FINISH = {
   glass: [0.08, 0, 5],
   leaves: [0.6, 0, 6],
   plastic: [0.3, 0, 0],
+  window: [0.1, 0, 7],
 } as const;
 export type Finish = keyof typeof FINISH;
 
@@ -240,7 +241,7 @@ export function finish() {
         diffuseColor.rgb*=1.+broad.x*.24+mottle.x*.2+streak*.55+fine.z*.05;
         rough+=mottle.y*.24+streak*.3+fine.x*.08; relief=.2;
       }
-      if(coat!=5.){
+      if(coat!=5.&&coat!=7.){
         diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.45+vec3(.03,.026,.017),clamp(grime,0.,.55));
         // Edges lose their paint first.
         float bare=smoothstep(.012,.0,corner)*smoothstep(.02,.34,mottle.w+pores.w*.6)*step(coat,.5);
@@ -265,6 +266,15 @@ export function finish() {
           }
         }
         normal=normalize((viewMatrix*vec4(bent,0.)).xyz);
+      }`,
+    finish: `
+      if(vCoat.z>6.5){
+        // Warm lamps in the rooms. Some rooms are dark.
+        vec3 room=floor(at*vec3(.43,.31,.43)+.5);
+        float who=fract(sin(dot(room,vec3(12.9,78.2,37.7)))*43758.5);
+        vec2 pane=vEdge.xy/vEdge.zw;
+        float bright=mix(.25,1.,who)*(.45+.75*pane.y*pane.y)*(.8+.4*(textureLod(field,sheet*.9,1.).x));
+        outgoingLight+=vec3(1.5,.86,.36)*bright*1.35;
       }`,
   });
   material.addEventListener("dispose", () => field.dispose());

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { fetchGzip } from "../waves";
 import type { Model } from "./athlete";
-import { MOVING_SHADOW, filmed, lit } from "./light";
+import { MOVING_SHADOW, ROUGH_SHADOW, filmed, lit } from "./light";
 import { BLURRED } from "./motion";
 import type { PlayerRig } from "./players";
 import { noiseField } from "./turf";
@@ -91,8 +91,7 @@ function frame(out: THREE.Quaternion, along: THREE.Vector3, side: THREE.Vector3)
 }
 
 const one = new THREE.Vector3(1, 1, 1);
-const X = new THREE.Vector3(1, 0, 0),
-  Y = new THREE.Vector3(0, 1, 0),
+const Y = new THREE.Vector3(0, 1, 0),
   Z = new THREE.Vector3(0, 0, 1);
 const { smoothstep, clamp, damp } = THREE.MathUtils;
 
@@ -183,7 +182,11 @@ class Pose {
         wrist,
         toWrist,
         hand: hand.invert(),
-        curl: vec(free.across).multiplyScalar(holds ? 0 : sign),
+        // The fingers close around the first line. The thumb closes over them around the
+        // second one, and lies down beside a flat hand around the third one.
+        close: vec(free.along).cross(vec(free.palm)).normalize(),
+        fold: vec(free.palm).cross(vec(free.along)).normalize(),
+        spread: vec(free.palm).cross(vec(free.across)).normalize(),
         yaw: Math.atan2(step.x, step.z),
         turn: 0,
       };
@@ -278,14 +281,32 @@ class Pose {
       this.set("fore0" + s, elbow, rest["fore" + s]);
       this.set("fore1" + s, elbow, rest["fore" + s]);
       this.set("hand" + s, wrist, rest["hand" + s]);
-      // The free fingers close when the rig closes them.
-      const curl = side.holds
-        ? 0
-        : clamp(2 * Math.acos(clamp(Math.abs(model.palm.quaternion.dot(model.fingers.quaternion)), 0, 1)) - 0.34, -0.25, 1.5);
-      for (const [k, share] of [0.5, 0.75].entries()) {
-        const name = "finger" + k + s;
-        q[name].copy(q[k ? "finger0" + s : "hand" + s]).multiply(t.setFromAxisAngle(side.curl.lengthSq() ? side.curl : X, curl * share));
-        this.set(name, this.point(k ? "finger0" + s : "hand" + s, rest[name], a), rest[name]);
+      // The racquet hand keeps the shape of its grip.
+      for (const k of [0, 1]) this.bones["finger" + k + s].matrixWorld.copy(this.bones["hand" + s].matrixWorld);
+      if (!side.holds) {
+        const bent = (name: string, parent: string, axis: THREE.Vector3, angle: number) => {
+          q[name].copy(q[parent]).multiply(t.setFromAxisAngle(axis, angle));
+          this.set(name, this.point(parent, rest[name], a), rest[name]);
+        };
+        const { x: fist, y: index, z: thumb } = model.fingers.position;
+        [1.15, 1.4, 0.9].forEach((most, k) => {
+          bent("finger" + k, k ? "finger" + (k - 1) : "hand" + s, side.close, most * fist);
+          bent("index" + k, k ? "index" + (k - 1) : "hand" + s, side.close, most * index);
+        });
+        // Up to 1 the thumb closes around a handle. From 1 to 2 it goes over the fingers of a fist.
+        const over = clamp(thumb - 1, 0, 1);
+        const grip = clamp(thumb - 0.4, 0, 0.6) * (1 - over),
+          flat = Math.max(0, 0.4 - thumb);
+        if (over) {
+          const across = (x: number, y: number) => c.copy(side.spread).multiplyScalar(x).addScaledVector(side.close, y);
+          across(-0.4 * over, -0.3 * over - grip * 0.8);
+          bent("thumb0", "hand" + s, c.clone().normalize(), c.length());
+          across(-1.2 * over, -0.2 * over - grip * 1.9);
+          bent("thumb1", "thumb0", c.clone().normalize(), c.length());
+        } else {
+          bent("thumb0", "hand" + s, flat ? side.spread : side.fold, flat ? flat * 2 : grip * 0.8);
+          bent("thumb1", "thumb0", side.fold, grip * 1.9);
+        }
       }
 
       // Leg, from the hip to the shoe.
@@ -442,7 +463,7 @@ const fade = `float near=length(vViewPosition);`;
 
 const skinned = (extra: string) => ({ vertexHead: vertexHead + extra, fragmentHead });
 
-function wardrobe(field: THREE.Texture, sway: THREE.Vector4, look: { hair: THREE.Color; cloth: THREE.Color }) {
+function wardrobe(field: THREE.Texture, sway: THREE.Vector4, look: { hair: THREE.Color; cloth: THREE.Color; iris: THREE.Color }) {
   const uniforms = { field: { value: field }, sway: { value: sway } };
   const ambient = "irradiance*=vExtra.x; ";
   const skin = (map: THREE.Texture) =>
@@ -466,8 +487,9 @@ function wardrobe(field: THREE.Texture, sway: THREE.Vector4, look: { hair: THREE
           float relief=dot(texture2D(map,vMapUv).rgb,vec3(.5))*.0016+pores*.00022;
           normal=mix(normal,raise(normal,-vViewPosition,relief),smoothstep(7.,1.5,near));
         }`,
-      sun: `
-        ${ambient}
+      thin: true,
+      ambient,
+      lamp: `
         vec3 matte=reflectedLight.directDiffuse;
         RE_Direct(ray,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
         // Red light travels further under the skin, so the edge of the shade is warm.
@@ -475,7 +497,7 @@ function wardrobe(field: THREE.Texture, sway: THREE.Vector4, look: { hair: THREE
         vec3 soft_=saturate((vec3(dot(geometryNormal,ray.direction))+reach_)/(1.+reach_));
         vec3 open_=pow(vec3(open),vec3(.72,.94,1.));
         float fuzz_=pow(1.-saturate(dot(geometryNormal,geometryViewDir)),3.)*saturate(dot(-geometryViewDir,ray.direction)*.5+.6);
-        reflectedLight.directDiffuse=matte+sunLight*open_*(soft_*soft_*(3.-2.*soft_)*.5+soft_*.5+fuzz_*.55)*material.diffuseColor*RECIPROCAL_PI;`,
+        reflectedLight.directDiffuse=matte+power*open_*(soft_*soft_*(3.-2.*soft_)*.5+soft_*.5+fuzz_*.55)*material.diffuseColor*RECIPROCAL_PI;`,
       finish: "outgoingLight-=reflectedLight.indirectSpecular*(1.-vExtra.x)*.8;",
     });
   const cloth = lit(new THREE.MeshStandardMaterial({ color: look.cloth, roughness: 0.86, side: THREE.DoubleSide }), {
@@ -523,14 +545,15 @@ function wardrobe(field: THREE.Texture, sway: THREE.Vector4, look: { hair: THREE
       diffuseColor.rgb*=1.-seam*.2;`,
     normal: `
       normal=raise(normal,-vViewPosition,pile.z*(kind==2.?smoothstep(6.,1.5,near):1.)-seam*.0006);`,
-    sun: `
-      // White cloth lights its own folds, so they stay bright.
-      irradiance*=vExtra.x/(1.-.78*(1.-vExtra.x));
+    thin: true,
+    // White cloth lights its own folds, so they stay bright.
+    ambient: "irradiance*=vExtra.x/(1.-.78*(1.-vExtra.x));",
+    lamp: `
       RE_Direct(ray,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
-      // Thin white cloth glows when the sun is behind it, most of all where it hangs free.
+      // Thin white cloth glows when a lamp is behind it, most of all where it hangs free.
       float back_=saturate(-dot(geometryNormal,ray.direction));
       float veil_=mix(.05,.17,vExtra.w)*back_+.03*pow(1.-saturate(dot(geometryNormal,geometryViewDir)),3.);
-      reflectedLight.directDiffuse+=sunLight*veil_*material.diffuseColor*vec3(1.,.96,.9)*vExtra.x*RECIPROCAL_PI;`,
+      reflectedLight.directDiffuse+=power*veil_*material.diffuseColor*vec3(1.,.96,.9)*vExtra.x*RECIPROCAL_PI;`,
     finish: "outgoingLight-=reflectedLight.indirectSpecular*(1.-vExtra.x*.6);",
   });
   const shoe = lit(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }), {
@@ -578,8 +601,7 @@ function wardrobe(field: THREE.Texture, sway: THREE.Vector4, look: { hair: THREE
     normal: `
       roughnessFactor=gloss_;
       normal=raise(normal,-vViewPosition,relief);`,
-    sun: `irradiance*=vExtra.x/(1.-.7*(1.-vExtra.x));
-      RE_Direct(ray,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);`,
+    ambient: "irradiance*=vExtra.x/(1.-.7*(1.-vExtra.x));",
     finish: "outgoingLight-=reflectedLight.indirectSpecular*(1.-vExtra.x)*.8;",
   });
   const hair = lit(
@@ -603,7 +625,7 @@ function wardrobe(field: THREE.Texture, sway: THREE.Vector4, look: { hair: THREE
         float chance(float n){ return fract(sin(n*12.9898)*43758.5453); }`,
       uniforms,
       key: "hair",
-      range: "play",
+      range: "lock",
       vertex: `${vertex}
         vCard=uv;
         #ifdef USE_SKINNING
@@ -623,35 +645,37 @@ function wardrobe(field: THREE.Texture, sway: THREE.Vector4, look: { hair: THREE
         ${filmed() ? "" : "if(diffuseColor.a<.1) discard;"}
         luck=mix(luck,.5,smoothstep(.35,1.1,wide_));
         diffuseColor.rgb*=mix(.42,1.62,luck)*(.72+.5*vCard.y)*mix(.72,1.,smoothstep(.46,.2,abs(f_-.5))*(1.-smoothstep(.3,.9,wide_))+smoothstep(.3,.9,wide_));`,
-      sun: `
-        irradiance*=vExtra.x*.9;
+      thin: true,
+      ambient: "irradiance*=vExtra.x*.9;",
+      lamp: `
         {
           vec3 along_=normalize(vStrand+geometryNormal*(luck-.5)*.3);
           vec3 half_=normalize(ray.direction+geometryViewDir);
           float t1=dot(normalize(along_+geometryNormal*.1),half_), t2=dot(normalize(along_-geometryNormal*.16),half_);
           float shine=pow(max(0.,1.-t1*t1),70.), tint_=pow(max(0.,1.-t2*t2),16.);
           float face_=mix(saturate(dot(geometryNormal,ray.direction)*.62+.38),.5,far_*.6);
-          // Far away, light and shadow on single locks are only noise.
-          open=mix(open,standShade(at,facing,0.)*.72,far_);
           float open_=mix(open,1.,.12)*mix(.45,1.,vExtra.x);
           float through=pow(saturate(dot(-geometryViewDir,ray.direction)),5.);
           vec3 base_=material.diffuseColor;
-          reflectedLight.directDiffuse+=sunLight*open_*(face_*base_*RECIPROCAL_PI*1.2+mix(tint_,.3,far_)*face_*base_*.55+through*base_*1.1*(1.-far_*.7));
-          reflectedLight.directSpecular+=sunLight*open_*mix(shine,.12,far_)*face_*.016;
+          reflectedLight.directDiffuse+=power*open_*(face_*base_*RECIPROCAL_PI*1.2+mix(tint_,.3,far_)*face_*base_*.55+through*base_*1.1*(1.-far_*.7));
+          reflectedLight.directSpecular+=power*open_*mix(shine,.12,far_)*face_*.016;
         }`,
       finish: "outgoingLight-=reflectedLight.indirectSpecular*(1.-vExtra.x*.35*(1.-far_));",
     },
   );
   const eye = (map: THREE.Texture) =>
     lit(new THREE.MeshStandardMaterial({ map, roughness: 0.08 }), {
-      ...skinned(""),
-      uniforms,
+      vertexHead,
+      fragmentHead: fragmentHead + "uniform vec3 iris;",
+      uniforms: { ...uniforms, iris: { value: look.iris } },
       key: "eye",
       range: "play",
       vertex,
-      surface: "diffuseColor.rgb*=.72;",
-      sun: `irradiance*=.62;
-        RE_Direct(ray,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);`,
+      surface: `
+        float most_=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
+        float brown_=smoothstep(.15,.5,(most_-diffuseColor.b)/max(most_,1e-3));
+        diffuseColor.rgb=mix(diffuseColor.rgb*.72,iris*dot(diffuseColor.rgb,vec3(.36)),brown_);`,
+      ambient: "irradiance*=.62;",
     });
   return { skin, cloth, shoe, hair, eye };
 }
@@ -684,7 +708,8 @@ export async function dressPlayers(rigs: { player: PlayerRig; rival: PlayerRig }
     const pose = new Pose(cast.bones, person, parts.shoe.boundingBox!.min.y);
     const { lefty } = rig.look;
     const make = wardrobe(field, pose.sway, {
-      hair: new THREE.Color().setRGB(...((lefty ? [0.045, 0.0305, 0.021] : [0.064, 0.041, 0.026]) as V3)),
+      hair: new THREE.Color().setRGB(...((lefty ? [0.0075, 0.0062, 0.0055] : [0.0088, 0.0056, 0.0037]) as V3)),
+      iris: new THREE.Color().setRGB(...((lefty ? [0.62, 0.25, 0.1] : [0.9, 0.58, 0.32]) as V3)),
       cloth: new THREE.Color().setRGB(...((lefty ? [0.8, 0.8, 0.79] : [0.8, 0.785, 0.75]) as V3)),
     });
     const materials: Record<PartName, THREE.Material> = {
@@ -702,6 +727,7 @@ export async function dressPlayers(rigs: { player: PlayerRig; rival: PlayerRig }
       mesh.layers.enable(BLURRED);
       if (name === "hair") mesh.renderOrder = 2;
       if (name !== "eye") mesh.layers.enable(MOVING_SHADOW);
+      if (name !== "eye" && name !== "hair") mesh.layers.enable(ROUGH_SHADOW);
       rig.root.add(mesh);
       return mesh;
     });

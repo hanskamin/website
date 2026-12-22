@@ -217,17 +217,20 @@ Turf turf(vec2 p, vec3 view){
   float chalk=b.paint*coat;
   t.colour=mix(t.colour,vec3(.80,.80,.75)*(.74+.36*c.a)*(1.+b.tufts.x*.14),chalk);
 
-  vec2 n=(f.xy*2.-1.)*vec2(1.,side)*1.15*cover;
-  n.y-=b.way*.24*cover;
+  // The roller lays each stripe the other way. That changes its tone more than its shade.
+  vec2 n=(f.xy*2.-1.)*vec2(1.15,side*.6)*cover;
+  n.y-=b.way*.1*cover;
   n+=(crumbs.xy*.55+b.fleck.zw*.2)*t.soil;
   t.normal=normalize(vec3(n.x,1.,n.y));
   t.gloss=cover*(1.-chalk*.8);
   return t;
 }`;
 
-// Low sun shines through the blades toward the camera.
+// Light from the far lamps shines through the blades toward the camera.
 const throughBlades = (gloss: string, colour: string, open: string) => `
-    RE_Direct(ray,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
+    // Blades stand at all angles, so low light still finds many that face it.
+    vec3 mean_=normalize(geometryNormal+(viewMatrix*vec4(0.,.7,0.,0.)).xyz);
+    RE_Direct(ray,geometryPosition,mean_,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
     float past=max(dot(-geometryViewDir,ray.direction),0.);
     float thin=(.16+.95*pow(past,3.))*${gloss}*${open}*smoothstep(-.35,.7,dot(geometryNormal,ray.direction));
     reflectedLight.directDiffuse+=ray.color*${colour}*vec3(1.06,1.12,.42)*thin*.17;`;
@@ -271,7 +274,7 @@ function standing(noise: THREE.Texture) {
   const middle = { value: new THREE.Vector2() };
   const material = lit(new THREE.MeshStandardMaterial({ roughness: 0.55, side: THREE.DoubleSide }), {
     key: "standing",
-    range: "play",
+    range: "lawn",
     uniforms: { field: { value: noise }, middle },
     vertexHead: `
       #define FETCH(map,at) textureLod(map,at,0.)
@@ -310,7 +313,8 @@ function standing(noise: THREE.Texture) {
       if(vBlade.a<.04) discard;
       diffuseColor.rgb=vBlade.rgb;`,
     normal: "normal=normalize(vNormal);",
-    sun: throughBlades("1.35", "vBlade.rgb", "(.4+.6*vTall)"),
+    thin: true,
+    lamp: throughBlades("1.35", "vBlade.rgb", "(.4+.6*vTall)"),
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
@@ -329,7 +333,7 @@ export function matchLawn(renderer: THREE.WebGLRenderer, fine: boolean) {
     new THREE.PlaneGeometry(2 * MATCH_X + 0.02, 2 * MATCH_Z + 0.02).rotateX(-Math.PI / 2),
     lit(new THREE.MeshStandardMaterial({ roughness: 0.74 }), {
       key: "turf",
-      range: "play",
+      range: "lawn",
       uniforms: {
         field: { value: noise },
         blades: { value: tile.textures[0] },
@@ -340,8 +344,9 @@ export function matchLawn(renderer: THREE.WebGLRenderer, fine: boolean) {
         Turf sod=turf(at.xz,normalize(cameraPosition-at));
         diffuseColor.rgb=sod.colour*mix(.55,1.,sod.open);`,
       normal: "normal=normalize((viewMatrix*vec4(sod.normal,0.)).xyz);",
-      sun: throughBlades("sod.gloss", "sod.colour", "sod.open"),
-      finish: "outgoingLight-=reflectedLight.indirectSpecular*(1.-.28*sod.gloss);",
+      thin: true,
+      lamp: throughBlades("sod.gloss", "sod.colour", "sod.open"),
+      finish: "outgoingLight-=reflectedLight.indirectSpecular*(1.-.28*sod.gloss)+reflectedLight.directSpecular*.6;",
     }),
   );
   lawn.layers.enable(STATIC_SHADOW);

@@ -41,18 +41,18 @@ def skin(who):
             r.append(at[c])
         T += [[r[0], r[i], r[i + 1]] for i in range(1, len(r) - 1)]
     pos, on = places(np.array(U), np.array(T), np.array(V), size)
-    limb = on & (pos[..., 1] < .4); mean = np.median(tex[limb], 0); goal = np.array((.47, .262, .158) if who == "A" else (.60, .385, .275)); tex = tex * (goal / mean)
+    limb = on & (pos[..., 1] < .4); mean = np.median(tex[limb], 0); goal = np.array((.24, .112, .056) if who == "A" else (.47, .285, .19)); tex = tex * (goal / mean)
     # One even tan: remove the slow changes of colour below the head.
     slow = np.stack([gauss(np.where(on, tex[..., k], 0), 42) for k in range(3)], -1) / np.maximum(gauss(on.astype(np.float32), 42), .02)[..., None]; even = (on & (pos[..., 1] < .5))[..., None] * .72
     tex = tex * np.clip(goal / np.maximum(slow, .02), .6, 1.7) ** even
     # Keep the pattern of the skin but lower the strong pink parts.
-    grey = tex.mean(-1, keepdims=True); tex = grey + (tex - grey) * .93
+    if who == "B": grey = tex.mean(-1, keepdims=True); tex = grey + (tex - grey) * .93
     eye = (h.joint("eye.L____head") + h.joint("eye.R____head")) / 2; x, y, z = (pos - eye).transpose(2, 0, 1)
     rng = np.random.default_rng(3); noise = rng.random((size, size)).astype(np.float32); noise = gauss(noise, .8); noise = (noise - noise.mean()) / noise.std()
     # A light beard shadow.
-    beard = smooth(-y, .036, .062) * smooth(-y, .150, .115) * smooth(z, -.085, -.045) * on * (.34 if who == "A" else .2)
+    beard = smooth(-y, .036, .062) * smooth(-y, .150, .115) * smooth(z, -.085, -.045) * on * (.5 if who == "A" else .24)
     mouth = np.exp(-((x / .027) ** 2 + ((y + .069) / .0085) ** 2)); beard = beard * (1 - np.clip(mouth * 1.6, 0, 1))
-    dots = np.clip(.75 + noise * .45, 0, 1.7); tex = tex * (1 - (beard * dots)[..., None] * np.array([.62, .56, .48]))
+    dots = np.clip(.75 + noise * .45, 0, 1.7); tex = tex * (1 - (beard * dots)[..., None] * np.array([.80, .74, .64]))
     # Brows from the hair cards.
     kind = "eyebrow009" if who == "A" else "eyebrow001"; v, vt, f, _ = h.load(f"{P}/eyebrows/{kind}/{kind}.mhclo"); hair = load(f"{P}/eyebrows/{kind}/{kind}.png", None, "RGBA"); n = hair.shape[0]
     tri = [[q[0], q[i], q[i + 1]] for q in f for i in range(1, len(q) - 1)]; vs = [tuple(p) for p in v]; tree = BVHTree.FromPolygons(vs, [[c[0] for c in t] for t in tri])
@@ -65,7 +65,7 @@ def skin(who):
         w1, w2 = (d11 * d20 - d01 * d21) / m, (d00 * d21 - d01 * d20) / m; u = (1 - w1 - w2) * vt[tri[k][0][1]] + w1 * vt[tri[k][1][1]] + w2 * vt[tri[k][2][1]]
         brow[i, j] = hair[min(n - 1, max(0, int((1 - u[1]) * n))), min(n - 1, max(0, int(u[0] * n))), 3]
     print(who, "brow texels", len(ys), "mean", brow[ys, xs].mean().round(3), "skin", mean.round(3))
-    brow = gauss(brow, .7)[..., None]; dark = np.array([.022, .013, .008]) if who == "A" else np.array([.045, .026, .015]); tex = tex * (1 - brow * .9) + dark * brow * .9
+    brow = np.clip(gauss(brow, .8) * 2.2, 0, 1)[..., None]; dark = np.array([.010, .007, .005]) if who == "A" else np.array([.026, .015, .009]); tex = tex * (1 - brow * .9) + dark * brow * .9
     # Fill outside the borders, so small mip levels stay clean.
     img = tex * on[..., None]; w = on.astype(np.float32); pad = img.copy()
     for r in (3, 9, 27):

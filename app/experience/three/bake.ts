@@ -68,6 +68,9 @@ export async function bake(
     box.setAttribute("pose", o.geometry.attributes.pose);
     o.geometry = box;
   });
+  // The banks light the scene already. Their bright faces must not count again.
+  const lamps = scene.getObjectByName("lamps");
+  if (lamps) lamps.visible = false;
   const shown = { dome: dome.visible, opacity: opacity.value };
   movers.visible = false;
   dome.visible = true;
@@ -190,6 +193,7 @@ export async function bake(
   atlas.dispose();
   crowd.forEach(([mesh, geometry]) => (mesh.geometry = geometry));
   movers.visible = true;
+  if (lamps) lamps.visible = true;
   dome.visible = shown.dome;
   opacity.value = shown.opacity;
   const four = light.probes.value.image.data as unknown as Uint16Array;

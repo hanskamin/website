@@ -3,9 +3,9 @@ import sys; sys.path.insert(0, __file__.rsplit("/",1)[0])
 import numpy as np, pickle, math, json, time
 from body import *; from cloth import *; import head, people
 D, P, OUT, who = sys.argv[1:5]; lefty = who == "A"
-BONES = BONES + ["tail"]; INDEX["tail"] = TAIL = len(BONES) - 1
+BONES = BONES + FREE + ["tail"]; INDEX.update({n: i for i, n in enumerate(BONES)}); TAIL = INDEX["tail"]
 a = people.make(who, D); h = a.h
-W = np.hstack([a.w, np.zeros((len(a.w), 1))])
+W = np.hstack([a.free_hand(), np.zeros((len(a.w), 1))])
 body = [[c[0] for c in q] for q in h.body()]
 bv, bf, ids = used(h.v, body); bw = W[ids]
 tree = BVHTree.FromPolygons([tuple(p) for p in bv], bf)

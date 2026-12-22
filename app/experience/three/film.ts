@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SUN, light, unsquash } from "./light";
+import { BANKS, light, unsquash } from "./light";
 
 // Everything between the lit scene and the screen: contact occlusion, haze,
 // bloom, focus, shutter blur and the film curve.
@@ -110,9 +110,7 @@ export function createFilm(renderer: THREE.WebGLRenderer, quality: Quality) {
     uniform mat4 world;
     uniform vec2 size;
     uniform float play;
-    uniform highp sampler2D staticShade;
-    uniform mat4 staticMatrix;
-    uniform vec3 sunDir;
+    uniform vec3 banks[${BANKS.length}];
     out vec4 colour;
     void main(){
       ivec2 cell=ivec2(gl_FragCoord.xy);
@@ -173,28 +171,25 @@ export function createFilm(renderer: THREE.WebGLRenderer, quality: Quality) {
         quality.haze
           ? `
       if(play>.01){
-        // Dust and pollen in the sun. March to the surface and count the lit air.
-        vec3 eye=world[3].xyz, end=(world*vec4(p,1.)).xyz;
-        vec3 ray=end-eye;
-        float far=min(length(ray),64.);
+        // Damp evening air glows around the lamps. Light that one lamp scatters into
+        // a straight line of sight has an exact sum.
+        vec3 eye=world[3].xyz, ray=(world*vec4(p,1.)).xyz-eye;
+        float far=min(length(ray),90.);
         ray=normalize(ray);
-        float lit=0.;
-        for(int i=0;i<14;i++){
-          vec3 x=eye+ray*far*(float(i)+turn)/14.;
-          vec3 q=(staticMatrix*vec4(x,1.)).xyz;
-          float inside=step(-1.,x.y)*exp(-max(x.y,0.)*.07);
-          lit+=inside*((any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.))))?1.:step(q.z,textureLod(staticShade,q.xy,0.).r));
+        float glow_=0.;
+        for(int i=0;i<${BANKS.length};i++){
+          vec3 q=banks[i]-eye;
+          float b=dot(ray,q), c=sqrt(max(dot(q,q)-b*b,.2));
+          glow_+=(atan((far-b)/c)+atan(b/c))/c;
         }
-        float mu=dot(ray,sunDir), g=.62;
-        float lobe=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5)*.0796;
-        haze=vec3(1.,.86,.66)*lit/14.*far*(lobe*.0105+.0003)*play;
-        haze+=vec3(.55,.68,.85)*far*.00034*play;
+        haze=vec3(1.,.95,.86)*glow_*.013*play;
+        haze+=vec3(.42,.6,1.)*far*.00008*play;
       }`
           : ""
       }
       colour=vec4(haze,open);
     }`,
-    { ...u, world, staticShade: light.staticShade, staticMatrix: light.staticMatrix, sunDir: { value: SUN } },
+    { ...u, world, banks: { value: BANKS } },
   );
   const soften = pass(
     `${space}

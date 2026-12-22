@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { athlete, type Model } from "./athlete";
 
-export type Stroke = "fh" | "bh" | "fhVolley" | "bhVolley" | "smash";
+export type Stroke = "fh" | "bh" | "slice" | "fhVolley" | "bhVolley" | "smash";
 export type AnimName = "toss" | "serveHit" | Stroke;
 const { clamp, smoothstep, lerp, damp } = THREE.MathUtils;
 const down = new THREE.Vector3(0, -1, 0),
@@ -66,6 +66,35 @@ class ArmMotion {
     lower.position.set(0, -a, 0).applyQuaternion(upper.quaternion).add(shoulder);
     hand.set(0, -b, 0).applyQuaternion(lower.quaternion).add(lower.position);
   }
+
+  /** Move the hand to an exact place. The elbow stays on the same side. */
+  static place({ upper, lower }: Model["arms"][number], hand: THREE.Vector3) {
+    const start = upper.position;
+    const pole = lower.position.clone().sub(start);
+    const parts = [upper, lower].map((part) => ({ part, from: down.clone().applyQuaternion(part.quaternion) }));
+    const joint = bend(start, hand, pole, 0.31, 0.299);
+    [joint.clone().sub(start), hand.clone().sub(joint)].forEach((to, i) => {
+      const { part, from } = parts[i];
+      part.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(from, to.normalize())).normalize();
+    });
+    lower.position.copy(joint);
+  }
+}
+
+/** The joint of a two-segment limb. Moves `end` if it is out of reach. */
+function bend(start: THREE.Vector3, end: THREE.Vector3, pole: THREE.Vector3, a: number, b: number) {
+  const axis = end.clone().sub(start);
+  const length = clamp(axis.length(), Math.max(0.222, Math.abs(a - b) + 0.001), a + b - 0.0002);
+  axis.normalize();
+  const along = (a * a + length * length - b * b) / (2 * length);
+  const offset = Math.sqrt(Math.max(0, a * a - along * along));
+  end.copy(start).addScaledVector(axis, length);
+  return pole
+    .addScaledVector(axis, -pole.dot(axis))
+    .normalize()
+    .multiplyScalar(offset)
+    .addScaledVector(axis, along)
+    .add(start);
 }
 
 // A two-segment limb with a preferred elbow/knee direction. Project that
@@ -79,22 +108,11 @@ function solve(
   a: number,
   b: number,
 ) {
-  const axis = end.clone().sub(start);
-  const length = clamp(axis.length(), Math.abs(a - b) + 0.001, a + b - 0.0002);
-  axis.normalize();
-  const along = (a * a + length * length - b * b) / (2 * length);
-  const offset = Math.sqrt(Math.max(0, a * a - along * along));
-  const joint = pole
-    .addScaledVector(axis, -pole.dot(axis))
-    .normalize()
-    .multiplyScalar(offset)
-    .addScaledVector(axis, along)
-    .add(start);
-  end.copy(start).addScaledVector(axis, length);
+  const joint = bend(start, end, pole, a, b);
   upper.position.copy(start);
-  upper.quaternion.setFromUnitVectors(down, axis.subVectors(joint, start).normalize());
+  upper.quaternion.setFromUnitVectors(down, joint.clone().sub(start).normalize());
   lower.position.copy(joint);
-  lower.quaternion.setFromUnitVectors(down, axis.subVectors(end, joint).normalize());
+  lower.quaternion.setFromUnitVectors(down, end.clone().sub(joint).normalize());
 }
 
 type Key = [t: number, x: number, y: number, z: number];
@@ -126,6 +144,7 @@ export type Wear = {
 const strokeTime = {
   fh: 0.3,
   bh: 0.3,
+  slice: 0.3,
   fhVolley: 0.126,
   bhVolley: 0.126,
   smash: 0.234,
@@ -158,6 +177,9 @@ export class PlayerRig {
   private gaze = 0;
   private pitch = 0;
   private load = 0;
+  private hold = 0;
+  /** The forehand of the left-hander ends above the head, not across the chest. */
+  private lasso = false;
   private readonly feet = [vec(), vec()];
   private readonly lift = [0, 0];
   private initialized = false;
@@ -210,6 +232,7 @@ export class PlayerRig {
   contact(position: THREE.Vector3) {
     if (!this.action) return;
     this.hit.copy(position);
+    this.lasso = this.look.lefty && this.action === "fh" && (position.y < 1.2 || this.effort > 0.45);
     this.struck = true;
     this.age = strokeTime[this.action];
     this.rate = 1;
@@ -269,11 +292,13 @@ export class PlayerRig {
     const since = this.time - this.reactionAt;
     const relax = smoothstep(since, 0.12, 0.48) * (1 - smoothstep(since, 1.16, 1.76));
     const cheer = this.wonPoint ? relax : 0;
-    const swing = action === "fh" || action === "bh";
+    const slice = action === "slice";
+    const swing = action === "fh" || action === "bh" || slice;
     const volley = action === "fhVolley" || action === "bhVolley";
     const smash = action === "smash";
-    const back = action === "bh" || action === "bhVolley";
-    const single = action === "bh" && !this.look.lefty;
+    const back = action === "bh" || action === "bhVolley" || slice;
+    const single = slice || (action === "bh" && !this.look.lefty);
+    const two = action === "bh" && !single;
     const side = back ? -h : h;
     const toss = action === "toss",
       serve = action === "serveHit";
@@ -304,7 +329,7 @@ export class PlayerRig {
         ? Math.sin(pi * smoothstep(t, 0, 0.304))
         : 0;
     const set = swing
-      ? smoothstep(t, 0, 0.162) * (1 - smoothstep(t, 0.17, single ? 0.406 : 0.328))
+      ? smoothstep(t, 0, 0.162) * (1 - (single ? smoothstep(t, 0.2, 0.56) : smoothstep(t, 0.17, 0.328)))
       : volley
         ? smoothstep(t, 0, 0.075) * (1 - smoothstep(t, 0.087, 0.238)) * 0.56
         : 0;
@@ -338,7 +363,7 @@ export class PlayerRig {
       0.07 * sink +
       0.036 * this.serving;
     const twist =
-      side * (set * (single ? 1.53 : 1.14) - finish * (single ? 0.78 : 1.046)) +
+      side * (set * (single ? 1.5 : 1.14) - finish * (single ? 0.3 : 1.046)) +
       h * (load * 0.975 - land * 0.754 + this.serving * 0.43);
     this.rotation = damp(this.rotation, dx * run * 1.08, 11, dt);
     const heading = this.rotation * (1 - drive * 0.8);
@@ -478,7 +503,6 @@ export class PlayerRig {
       free = balance.clone();
 
     if (swing || volley || smash) {
-      const both = back && !single && !volley;
       const start: Key = [0, ready.x, ready.y, ready.z];
       const end: Key = [0.725, ready.x, ready.y, ready.z];
       const rest: Key = [0, neutral.x, neutral.y, neutral.z];
@@ -554,7 +578,17 @@ export class PlayerRig {
           smoothstep(t, 0, 0.141) * (1 - smoothstep(t, 0.172, 0.39)),
         );
       } else if (single) {
-        reach = curve(t, [
+        reach = slice
+          ? curve(t, [
+              start,
+              [0.15, side * 0.4, 1.46, 0.15],
+              [0.228, side * 0.45, 1.33, 0.1],
+              gripKey,
+              [0.4, side * 0.04, 0.97, 0.8],
+              [0.5, -side * 0.24, 1.06, 0.7],
+              end,
+            ])
+          : curve(t, [
           start,
           [0.136, side * 0.478, 1.311, 0.291],
           [0.224, side * 0.354, 0.773, 0.181],
@@ -564,7 +598,17 @@ export class PlayerRig {
           [0.553, -side * 0.602, 1.675, -0.051],
           end,
         ]);
-        aim = curve(t, [
+        aim = slice
+          ? curve(t, [
+              rest,
+              [0.15, side * 0.24, 0.82, -0.52],
+              [0.228, side * 0.66, 0.5, -0.56],
+              faceKey,
+              [0.4, side * 0.28, 0.24, 0.93],
+              [0.5, -side * 0.26, 0.34, 0.9],
+              reset,
+            ])
+          : curve(t, [
           rest,
           [0.13, side * 0.35, 0.78, -0.53],
           [0.226, side * 0.873, -0.475, -0.396],
@@ -574,22 +618,33 @@ export class PlayerRig {
           [0.561, -side * 0.812, 0.304, -0.32],
           reset,
         ]);
-        const support = reach.clone().addScaledVector(aim, 0.214);
-        free.lerp(support, smoothstep(t, 0, 0.109) * (1 - smoothstep(t, 0.17, 0.26)));
-        const recovery = smoothstep(t, 0.47, 0.73);
-        free.lerp(
-          vec(side * 0.684, 1.33, -0.246),
-          smoothstep(t, 0.18, 0.312) * (1 - recovery),
+        // The free arm stays behind and opens the chest, as the wing of a bird.
+        free.copy(
+          curve(t, [
+            [0.15, side * 0.5, 1.24, 0.12],
+            [0.3, side * 0.62, 1.05, -0.36],
+            [0.44, side * 0.6, 1.0, -0.47],
+            [0.6, side * 0.52, 0.98, -0.12],
+            [0.725, balance.x, balance.y, balance.z],
+          ]),
         );
-        free.x += side * 0.21 * Math.sin(pi * recovery);
       } else {
         reach = curve(t, [
           start,
-          [0.14, side * 0.531, 1.227, both ? 0.158 : -0.182],
+          [0.14, side * 0.531, 1.227, two ? 0.158 : -0.182],
           [0.231, side * 0.486, 0.793, 0.066],
           gripKey,
-          [0.405, -side * 0.084, 1.317, 0.626],
-          [0.508, -side * 0.476, 1.529, 0.305],
+          ...((this.lasso
+            ? [
+                [0.375, side * 0.3, 1.5, 0.6],
+                [0.45, side * 0.2, 1.88, 0.26],
+                [0.53, side * 0.36, 1.86, -0.08],
+                [0.61, side * 0.46, 1.42, 0.12],
+              ]
+            : [
+                [0.405, -side * 0.084, 1.317, 0.626],
+                [0.508, -side * 0.476, 1.529, 0.305],
+              ]) as Key[]),
           end,
         ]);
         aim = curve(t, [
@@ -597,17 +652,28 @@ export class PlayerRig {
           [0.145, side * 0.61, 0.67, -0.79],
           [0.215, side * 0.687, -0.537, -0.854],
           faceKey,
-          [0.373, side * 0.126, 0.708, 0.81],
-          [0.496, -side * 0.796, 0.48, -0.642],
+          ...((this.lasso
+            ? [
+                [0.375, side * 0.1, 0.94, 0.4],
+                [0.45, -side * 0.62, 0.62, -0.42],
+                [0.53, -side * 0.3, -0.18, -0.93],
+                [0.61, side * 0.3, 0.45, -0.75],
+              ]
+            : [
+                [0.373, side * 0.126, 0.708, 0.81],
+                [0.496, -side * 0.796, 0.48, -0.642],
+              ]) as Key[]),
           reset,
         ]);
-        if (!both)
+        if (!two)
+          // Across the body with the turn, then folded in front of the chest.
           free.lerp(
             curve(t, [
               [0, balance.x, balance.y, balance.z],
-              [0.146, side * 0.182, 1.394, 0.602],
-              [0.312, -side * 0.546, 1.178, 0.102],
-              [0.466, -side * 0.47, 1.132, 0.097],
+              [0.15, side * 0.33, 1.36, 0.56],
+              [0.215, side * 0.16, 1.37, 0.6],
+              [0.31, -side * 0.3, 1.22, 0.47],
+              [0.45, -side * 0.37, 1.2, 0.41],
               [0.71, balance.x, balance.y, balance.z],
             ]),
             1 - pump,
@@ -695,31 +761,134 @@ export class PlayerRig {
       axis.setLength(Math.sqrt(1 - minAlignment ** 2)).addScaledVector(forearm, minAlignment);
     }
     const roll = -0.19 * h + set * 0.54 * h - finish * h * 0.88;
+    const open = volley ? 0.09 * side : slice ? -0.4 * side : 0;
     const pose = new THREE.Quaternion().setFromUnitVectors(up, axis);
-    pose.multiply(new THREE.Quaternion().setFromAxisAngle(up, lerp(roll, volley ? 0.09 * side : 0, impact)));
+    pose.multiply(new THREE.Quaternion().setFromAxisAngle(up, lerp(roll, open, impact)));
     racquet.position.copy(grip);
     racquet.quaternion.rotateTowards(pose, this.initialized ? dt * (13 + 24 * power) : pi);
 
-    if (action === "bh" && !single) {
-      const support = up.clone().applyQuaternion(racquet.quaternion).multiplyScalar(0.093).add(grip);
-      free.lerp(support, active);
-    }
-    this.armMotion[1 - main].update(dt, arms[1 - main], body, -h, free, power, load);
-    const { palm, fingers } = this.model;
-    const cradle = toss ? 1 - smoothstep(t, 0.273, 0.414) : this.serving;
-    const hold = action === "bh" ? (single ? active * (1 - smoothstep(t, 0.165, 0.265)) : active) : 0;
-    const direction = free.clone().sub(arms[1 - main].lower.position).normalize();
-    direction.lerp(forward, cradle).normalize();
-    palm.position.copy(free);
-    pose.setFromUnitVectors(forward, direction);
-    const twistPalm = -h * (0.66 * (1 - cradle) + (single ? 1.83 * brace : 0));
-    pose.multiply(new THREE.Quaternion().setFromAxisAngle(forward, twistPalm));
-    palm.quaternion.rotateTowards(pose, this.initialized ? dt * (13 + 10 * power) : pi);
-    fingers.position.set(0, 0, 0.032).applyQuaternion(palm.quaternion).add(free);
-    fingers.quaternion.copy(palm.quaternion);
-    fingers.rotateX(-0.055 - 0.41 * cradle - 1.45 * hold - 1.88 * cheer - 0.29 * (1 - active) * (1 - cradle));
-    this.offHand.set(0, 0.055, 0.02).applyQuaternion(palm.quaternion).add(free);
+    this.freeHand(dt, free, {
+      side,
+      two,
+      single,
+      run: pump,
+      cheer,
+      relax,
+      power,
+      load,
+      ball: focus,
+    });
     this.initialized = true;
+  }
+
+  /**
+   * The hand without the racquet. It holds the throat of the racquet while the player
+   * waits and turns, and the handle in a stroke with two hands. In between it points at
+   * the ball, balances the body or lifts the ball, with a different shape for each.
+   */
+  private freeHand(
+    dt: number,
+    free: THREE.Vector3,
+    now: {
+      side: number;
+      two: boolean;
+      single: boolean;
+      run: number;
+      cheer: number;
+      relax: number;
+      power: number;
+      load: number;
+      ball: THREE.Vector3;
+    },
+  ) {
+    const { racquet, palm, fingers, arms, body } = this.model;
+    const { action, age: t, hand: h } = this;
+    const { side, two, single } = now;
+    const during = (a: number, b: number, c: number, d: number) => smoothstep(t, a, b) * (1 - smoothstep(t, c, d));
+    let hold = (1 - smoothstep(now.run, 0.1, 0.45)) * (1 - this.serving) * (1 - now.relax);
+    if (two) hold = Math.max(hold, during(0, 0.09, 0.6, 0.74));
+    else if (action === "fh") hold *= 1 - during(0.05, 0.115, this.lasso ? 0.64 : 0.44, this.lasso ? 0.74 : 0.52);
+    else if (single) hold *= 1 - during(0.15, 0.215, 0.62, 0.74);
+    else if (action === "smash") hold *= 1 - during(0, 0.06, 0.56, 0.74);
+    else if (action === "toss") hold = 0;
+    else if (action === "serveHit") hold *= smoothstep(t, 0.6, 0.74);
+    else if (action) hold *= 1 - during(0.03, 0.09, 0.26, 0.4);
+    this.hold = this.initialized ? damp(this.hold, hold, 18, dt) : hold;
+
+    // The place on the racquet, and the turn of the hand around it.
+    const grab = two ? during(0, 0.15, 0.56, 0.76) : 0;
+    const height = lerp(0.25, 0.09, grab);
+    const around = lerp(-0.6, pi / 2, grab);
+    const shaft = up.clone().applyQuaternion(racquet.quaternion);
+    const inward = vec(h * Math.cos(around), 0, Math.sin(around)).applyQuaternion(racquet.quaternion);
+    const over = inward.clone().cross(shaft).multiplyScalar(h).lerp(shaft, 0.34).normalize();
+    const spot = racquet.position
+      .clone()
+      .addScaledVector(shaft, height)
+      .addScaledVector(inward, -lerp(0.044, 0.03, grab))
+      .addScaledVector(over, -0.014);
+    free.lerp(spot, this.hold);
+    const arm = arms[h > 0 ? 0 : 1];
+    this.armMotion[h > 0 ? 0 : 1].update(dt, arm, body, -h, free, now.power, now.load);
+    const grasp = smoothstep(this.hold, 0.62, 1);
+    if (grasp > 0) ArmMotion.place(arm, free.lerp(spot, grasp));
+
+    const fore = free.clone().sub(arm.lower.position).normalize();
+    const along = fore.clone(),
+      out = vec(h * 0.85, -0.5, -0.1),
+      shape = vec(0.34, 0.26, 0.4);
+    const pose = (w: number, fingersTo: THREE.Vector3, palmTo: THREE.Vector3, ...closed: [number, number, number]) => {
+      if (w <= 0) return;
+      along.lerp(fingersTo.normalize(), w);
+      out.lerp(palmTo.normalize(), w);
+      shape.lerp(vec(...closed), w);
+    };
+    // A loose fist on the run.
+    pose(now.run, fore.clone(), vec(h, -0.12, 0.05), 0.62, 0.5, 0.65);
+    if (action === "fh") {
+      pose(during(0.06, 0.13, 0.2, 0.29), fore.clone().add(vec(0, 0.12, 0)), vec(side * 0.15, -0.75, 0.62), -0.24, -0.28, 0.02);
+      pose(during(0.2, 0.32, 0.6, 0.74), fore.clone().add(vec(h * 0.1, 0.5, 0)), vec(h * 0.75, -0.1, 0.45), 0.2, 0.08, 0.2);
+    } else if (single) {
+      pose(during(0.17, 0.27, 0.58, 0.74), fore.clone().add(vec(0, 0.1, 0)), vec(side * 0.25, -0.9, -0.3), -0.1, -0.2, 0.08);
+    } else if (action === "fhVolley") {
+      pose(during(0.03, 0.1, 0.24, 0.39), vec(-h * 0.25, 0.8, 0.5), vec(h * 0.1, -0.25, 0.95), -0.05, -0.15, 0.1);
+    } else if (action === "bhVolley") {
+      pose(during(0.03, 0.1, 0.24, 0.39), fore.clone(), vec(side * 0.2, -0.95, -0.1), -0.05, -0.12, 0.1);
+    } else if (action === "smash") {
+      const aim = now.ball.clone().applyMatrix4(this.root.matrixWorld.clone().invert()).sub(free);
+      pose(during(0, 0.07, 0.17, 0.25), aim, vec(h * 0.85, -0.1, 0.35), 0.5, -0.32, 0.45);
+      pose(during(0.18, 0.27, 0.56, 0.72), vec(h * 0.9, 0.05, 0.25), vec(h * 0.1, 0, -1), 0.45, 0.4, 0.4);
+    } else if (action === "toss") {
+      const cradle = 1 - smoothstep(t, 0.28, 0.34);
+      pose(1, vec(h * 0.12, 0.95, 0.3), vec(h * 0.4, 0.35, -0.75), -0.26, -0.28, 0.05);
+      pose(cradle, vec(h * 0.12, 0.06 + smoothstep(t, 0.1, 0.3) * 0.35, 1), vec(0, 1, -0.12), 0.3, 0.22, 0.5);
+    } else if (action === "serveHit") {
+      pose(1 - smoothstep(t, 0.03, 0.12), vec(h * 0.12, 0.95, 0.3), vec(h * 0.4, 0.35, -0.75), -0.1, -0.12, 0.1);
+      pose(during(0.04, 0.14, 0.56, 0.72), vec(h * 0.9, 0.12, 0.2), vec(h * 0.12, -0.1, -1), 0.45, 0.4, 0.45);
+    }
+    pose(this.serving * (action === "toss" ? 0 : 1), vec(h * 0.12, 0.04, 1), vec(0, 1, -0.05), 0.3, 0.22, 0.5);
+    // A fist for a won point. Open fingers that hang down for a lost one.
+    pose(now.relax, fore.clone(), vec(h * 0.9, -0.1, -0.2), 0.3, 0.22, 0.35);
+    pose(now.cheer, vec(h * 0.1, 1, 0.15), vec(h * 0.35, 0, -0.95), 0.72, 0.72, 2);
+    // The wrist does not bend more than a real one.
+    along.normalize();
+    const turned = along.angleTo(fore);
+    if (turned > 1) along.lerp(fore, 1 - 1 / turned).normalize();
+    pose(this.hold, over, inward, two ? lerp(0.5, 0.86, grab) : 0.5, two ? lerp(0.42, 0.78, grab) : 0.42, lerp(0.5, 0.8, grab));
+
+    along.normalize();
+    out.addScaledVector(along, -out.dot(along));
+    if (out.lengthSq() < 1e-6) out.copy(up).addScaledVector(along, -up.dot(along));
+    out.normalize();
+    const turn = new THREE.Quaternion().setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(out.clone().cross(along), out, along),
+    );
+    palm.position.copy(free);
+    palm.quaternion.rotateTowards(turn, this.initialized ? dt * lerp(19, 36, this.hold ** 2) : pi);
+    fingers.quaternion.copy(palm.quaternion);
+    if (this.initialized) fingers.position.lerp(shape, 1 - Math.exp(-dt * 34));
+    else fingers.position.copy(shape);
+    this.offHand.set(0, 0.055, 0.02).applyQuaternion(palm.quaternion).add(free);
   }
 }
 

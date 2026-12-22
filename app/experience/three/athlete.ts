@@ -17,6 +17,7 @@ export function athlete() {
     arms: [arm(), arm()],
     /** The free hand. +Z is the direction of the fingers, +Y comes out of the palm. */
     palm: part(),
+    /** Its position is how far the fingers, the index finger and the thumb are closed, from 0 to 1. At 2 the thumb covers the fist. */
     fingers: part(),
     /** The middle of the grip. +Y runs to the head of the racquet. */
     racquet: part(),

@@ -52,10 +52,15 @@ type Actor = {
   plan: Plan | null;
   reactAt: number;
   attacking: boolean;
+  /** A faster first step, to return a serve. */
+  lunge: number;
 };
 
-const E = 0.72;
-const F = 0.74;
+/**
+ * How the grass gives the ball back. Topspin jumps up and keeps its pace. Slice stays
+ * low and skids. `spin` is the extra gravity that the rotation adds in the air.
+ */
+const rebound = (spin: number) => ({ up: 0.72 + spin * 0.013, on: 0.74 + Math.abs(spin) * 0.006 });
 const REACH = 1.25;
 const RUN_LIMIT_X = 7.15;
 const g = K.GRAVITY;
@@ -66,8 +71,12 @@ const gauss = () => {
   for (let i = 0; i < 4; i++) u += Math.random();
   return (u - 2) * 1.73;
 };
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const other = (w: Who): Who => (w === "player" ? "rival" : "player");
+/** The x direction from the body to the backhand. */
+const backhand = (a: Actor) => (a.lefty ? -a.face : a.face);
+const mph = (v: number) => Math.round(v * 2.237);
 
 export function pointLabels(p: number, c: number): [string, string] {
   if (p >= 3 && c >= 3) {
@@ -97,6 +106,9 @@ export class Game {
     touched: false,
   };
   private spin = 0;
+  /** Sideways acceleration in the air, from the side spin. */
+  private curve = 0;
+  private serveSpeed = 0;
   private stroke: Stroke = "fh";
   private lastStroke: Stroke | null = null;
   private contactAt = 0;
@@ -141,6 +153,7 @@ export class Game {
       plan: null,
       reactAt: 0,
       attacking: false,
+      lunge: 1,
     });
     this.player = actor("player", rigs.player, -1);
     this.rival = actor("rival", rigs.rival, 1);
@@ -161,8 +174,10 @@ export class Game {
     this.marker.visible = false;
     if (mode === "demo") {
       this.player.cpu = true;
-      this.player.maxSpeed = 4.5;
-      this.rival.maxSpeed = 4.5;
+      // The left-hander gets to more balls and gives fewer points away.
+      this.player.maxSpeed = 4.9;
+      this.rival.maxSpeed = 4.05;
+      this.player.err = 0.72;
       this.rival.err = 1;
       this.startPoint();
     } else {
@@ -240,11 +255,13 @@ export class Game {
       b = this.ball;
     const time = clamp((a.z - 0.48 - b.p.z) / Math.max(1, b.v.z - a.vz), 0, 2.5);
     const height = b.p.y + time * (b.v.y - 0.5 * (g + this.spin) * time);
-    const dx = b.p.x - a.x + time * (b.v.x - a.vx);
+    const dx = b.p.x - a.x + time * (b.v.x - a.vx + 0.5 * this.curve * time);
     const fh = dx <= 0;
     const front = a.z + time * a.vz < K.SERVICE_Z + 1.15;
     const air = b.bounces === 0 && !b.isServe && height > K.BALL_R;
-    let stroke: Stroke = fh ? "fh" : "bh";
+    // One hand goes further and lower than two.
+    const defend = dx > 1.12 || (b.bounces === 1 && height < 0.34);
+    let stroke: Stroke = fh ? "fh" : defend ? "slice" : "bh";
     if (air && height >= 1.82) stroke = "smash";
     else if (air && front) stroke = fh ? "fhVolley" : "bhVolley";
     return { stroke, time };
@@ -296,7 +313,7 @@ export class Game {
     this.queuedToss = false;
     this.lastStroke = null;
     this.player.attacking = this.rival.attacking = false;
-    this.contactTo = this.swingBusyUntil = this.spin = 0;
+    this.contactTo = this.swingBusyUntil = this.spin = this.curve = 0;
     this.ball.state = "held";
     this.ball.bounces = 0;
     this.player.plan = this.rival.plan = null;
@@ -324,19 +341,20 @@ export class Game {
     this.serveContactAt = this.now + PlayerRig.contactTime("serveHit");
   }
 
-  private launch(tx: number, tz: number, T: number, clearNet: boolean, spin = 0) {
+  private launch(tx: number, tz: number, T: number, clearNet: boolean, spin = 0, curve = 0) {
     this.spin = spin;
+    this.curve = curve;
     const gravity = g + spin;
     const b = this.ball;
-    for (let i = 0; i < 14; i++) {
-      b.v.set((tx - b.p.x) / T, (K.BALL_R - b.p.y + 0.5 * gravity * T * T) / T, (tz - b.p.z) / T);
+    for (let i = 0; i < 56; i++) {
+      b.v.set((tx - b.p.x) / T - 0.5 * curve * T, (K.BALL_R - b.p.y + 0.5 * gravity * T * T) / T, (tz - b.p.z) / T);
       if (!clearNet) break;
       const tn = -b.p.z / b.v.z;
       if (tn <= 0 || tn >= T) break;
       const yn = b.p.y + b.v.y * tn - 0.5 * gravity * tn * tn;
-      const xn = b.p.x + b.v.x * tn;
+      const xn = b.p.x + b.v.x * tn + 0.5 * curve * tn * tn;
       if (yn > netHeightAt(xn) + K.BALL_R + 0.09) break;
-      T += 0.06;
+      T += 0.015;
     }
   }
 
@@ -349,13 +367,16 @@ export class Game {
       this.launch(box * 1.5, a.face * 0.5, 0.6, false);
     } else {
       const sigma = (0.13 + (1 - q) * 0.95) * (second ? 0.45 : 1);
-      let tx = box * 2.05 + aim * 1.55;
-      tx = box * clamp(tx * box, 0.4, 3.75);
-      tx += gauss() * sigma;
-      const tz = a.face * (K.SERVICE_Z - 1.0 + gauss() * sigma * 1.1);
-      const T = (second ? 0.58 : 0.363) + (1 - q) * 0.232;
-      this.launch(tx, tz, T, q > 0.3, second ? 5.3 : 4.2);
+      // With no aim, the serve goes into the body, on the side of the backhand.
+      const body = box * 2.05 + backhand(this.rival) * 0.55;
+      const tx = lerp(body, box * 2.05 + Math.sign(aim) * 1.62, Math.abs(aim)) + gauss() * sigma;
+      // Three first serves out of four are in, as in the final.
+      const out = a.cpu && Math.random() < (second ? 0.03 : 0.25);
+      const tz = a.face * (K.SERVICE_Z + (out ? rnd(0.15, 0.8) : gauss() * sigma * 1.1 - 1.0));
+      const T = (second ? 0.462 : 0.352) + (1 - q) * 0.21;
+      this.launch(tx, tz, T, q > 0.3, second ? 6.4 : 4.2, -backhand(a) * (second ? 3.4 : 5));
     }
+    this.serveSpeed = b.v.length();
     b.state = "live";
     a.rig.contact(b.p);
     b.lastHit = a.id;
@@ -366,6 +387,12 @@ export class Game {
     this.listener.onSound("serve", 0.9);
     this.planFor(a.id === "player" ? this.rival : this.player);
     this.emit();
+  }
+
+  /** Two serves out of three go to the backhand, most others into the body. */
+  private serveAim() {
+    const roll = Math.random();
+    return backhand(this.rival) * (roll < 0.66 ? rnd(0.4, 1) : roll < 0.88 ? rnd(-0.2, 0.3) : rnd(-1, -0.6));
   }
 
   private fault(reason: string) {
@@ -393,7 +420,7 @@ export class Game {
     if (title === "WINNER" && who === b.lastHit) {
       if (this.lastStroke === "smash") title = "SMASH";
       else if (this.lastStroke === "fhVolley" || this.lastStroke === "bhVolley") title = "VOLLEY WINNER";
-      else if (this.lastStroke === "bh") title = "BACKHAND WINNER";
+      else if (this.lastStroke === "bh" || this.lastStroke === "slice") title = "BACKHAND WINNER";
     }
     b.state = "dead";
     this.marker.visible = false;
@@ -411,6 +438,7 @@ export class Game {
       const names = ["Love", "15", "30", "40"];
       sub = player === rival ? `${names[player]} all` : `${names[player]} – ${names[rival]}`;
     }
+    if (title === "ACE") sub = `${mph(this.serveSpeed)} mph · ${sub}`;
     if (close && this.mode === "match" && who === "rival") sub = "Hawk-Eye confirms the call";
     this.player.rig.react(who === "player");
     this.rival.rig.react(who === "rival");
@@ -456,15 +484,16 @@ export class Game {
       const tn = -b.p.z / b.v.z;
       if (tn > 0 && tn < t) {
         const yn = b.p.y + b.v.y * tn - 0.5 * gravity * tn * tn;
-        const xn = b.p.x + b.v.x * tn;
+        const xn = b.p.x + b.v.x * tn + 0.5 * this.curve * tn * tn;
         if (Math.abs(xn) < K.NET_POST_X && yn < netHeightAt(xn) + K.BALL_R * 0.6) net = true;
       }
     }
-    const bx = b.p.x + b.v.x * t;
+    const bx = b.p.x + b.v.x * t + 0.5 * this.curve * t * t;
     const bz = b.p.z + b.v.z * t;
-    const vy = -(b.v.y - gravity * t) * E;
-    const vx = b.v.x * F;
-    const vz = b.v.z * F;
+    const { up, on } = rebound(this.spin);
+    const vy = -(b.v.y - gravity * t) * up;
+    const vx = (b.v.x + this.curve * t) * on;
+    const vz = b.v.z * on;
     // Meet the ball where the receiver stands if it gets there at a playable
     // height. If not, move to it before the second bounce.
     const apex = vy / g;
@@ -481,6 +510,7 @@ export class Game {
       bz,
       tc: t + tau,
       cx: bx + vx * tau,
+      cy: K.BALL_R + vy * tau - 0.5 * g * tau * tau,
       cz: bz + vz * tau,
     };
   }
@@ -500,13 +530,13 @@ export class Game {
       return;
     }
     if (!this.landingOk(pr.bx, pr.bz).ok) return;
-    const racketSide = a.lefty ? a.face : -a.face;
+    const racketSide = -backhand(a);
     const b = this.ball;
     const t = (a.z + 0.52 * a.face - b.p.z) / b.v.z;
     const height = b.p.y + b.v.y * t - 0.5 * (g + this.spin) * t * t;
     const volley = a.attacking && !b.isServe && t > 0.12 && t < pr.t && height < 2.75;
     if (volley) {
-      pr.cx = b.p.x + b.v.x * t;
+      pr.cx = b.p.x + b.v.x * t + 0.5 * this.curve * t * t;
       pr.cz = a.z + 0.52 * a.face;
       pr.tc = t;
     } else {
@@ -519,86 +549,128 @@ export class Game {
     const smash = volley && height >= 1.82;
     const fhX = pr.cx - racketSide * 0.8;
     const bhX = pr.cx + racketSide * 0.65;
-    const useFh = Math.abs(fhX - a.x) - 0.5 < Math.abs(bhX - a.x);
-    const react = this.ball.isServe ? rnd(0.26, 0.36) : rnd(0.16, 0.28);
+    // Both players step around the backhand to hit the forehand, the left-hander more.
+    const around = volley || b.isServe ? 0.5 : a.lefty ? 1.35 : 1.05;
+    const useFh = Math.abs(fhX - a.x) - around < Math.abs(bhX - a.x);
+    const react = this.ball.isServe ? rnd(0.2, 0.29) : rnd(0.16, 0.28);
     const sx = clamp(
       smash ? pr.cx - racketSide * 0.21 : useFh ? fhX : bhX,
       -K.MATCH_X + 2.1,
       K.MATCH_X - 2.1,
     );
     const sz = pr.cz - a.face * 0.46;
+    const effort = Math.hypot(sx - a.x, sz - a.z) / (Math.max(0.2, pr.tc - react) * a.maxSpeed);
+    a.lunge = b.isServe ? 1.45 : 1;
+    // The right-hander chips most returns, and slices the balls that are low or far away.
+    // The left-hander only does so to stay in the point.
+    const hard = effort > 0.92 || pr.cy < 0.42;
+    const slice = Math.random() < (a.lefty ? (hard ? 0.5 : 0.04) : b.isServe ? 0.7 : hard ? 0.8 : 0.3);
     a.plan = {
       tc: this.now + pr.tc,
       sx,
       sz,
-      side: smash ? "smash" : volley ? (useFh ? "fhVolley" : "bhVolley") : useFh ? "fh" : "bh",
+      side: smash
+        ? "smash"
+        : volley
+          ? useFh
+            ? "fhVolley"
+            : "bhVolley"
+          : useFh
+            ? "fh"
+            : slice
+              ? "slice"
+              : "bh",
       swung: false,
-      effort: Math.hypot(sx - a.x, sz - a.z) / (Math.max(0.2, pr.tc - react) * a.maxSpeed),
+      effort,
     };
     a.reactAt = this.now + react;
   }
 
   private cpuShot(a: Actor, stretch: number, stroke: Stroke) {
     this.stroke = stroke;
+    const b = this.ball;
     const o = a.id === "player" ? this.rival : this.player;
     const vsHuman = !o.cpu;
-    const air = stroke !== "fh" && stroke !== "bh";
-    if (air) {
+    if (stroke === "smash" || stroke === "fhVolley" || stroke === "bhVolley") {
+      const missed = Math.random() < 0.05 + stretch * 0.16;
       this.launch(
         (o.x > 0 ? -1 : 1) * rnd(1.8, 3.6),
-        a.face * rnd(6, 10),
+        a.face * (missed ? 0.8 : rnd(6, 10)),
         stroke === "smash" ? 0.5 : 0.68,
-        true,
+        !missed,
       );
       this.struck(a, 0.78);
       return;
     }
-    if (!this.ball.isServe && Math.abs(a.z) < 9.3 && stretch < 0.98) a.attacking = true;
-    if (vsHuman) {
-      const approaching = o.z < 7.2 || (o.vz < -3.1 && o.z < 9.9);
-      if (approaching) {
-        const lob = Math.random() < 0.27 + 0.19 * stretch;
-        const cross = o.x > 0.6 ? -1 : o.x < -0.6 ? 1 : Math.random() < 0.5 ? -1 : 1;
-        const tx = lob
-          ? clamp(o.x + gauss() * 0.85, -3.1, 3.1)
-          : Math.random() < 0.39
-            ? rnd(-1.45, 1.45)
-            : cross * rnd(1.5, 3.75);
-        const depth = lob ? rnd(7.1, 10.6) : rnd(7.6, 10.8);
-        const distance = Math.abs(a.face * depth - this.ball.p.z);
-        const flight = lob ? rnd(1.42, 1.66) : clamp(distance / 20, 0.76, 1.22) + stretch * 0.14;
-        this.launch(tx, a.face * depth, flight, true, lob ? 0 : 1.24);
-        this.struck(a, lob ? 0.56 : 0.83);
-        return;
-      }
+    const fh = stroke === "fh";
+    const slice = stroke === "slice";
+    const returning = b.isServe;
+    // A ball that jumps to the shoulder is the hardest one for a backhand with one hand.
+    const high = !fh && !a.lefty ? clamp((b.p.y - 1.15) / 0.5, 0, 1) : 0;
+    const spin = slice ? -3 : a.lefty ? (fh ? 4.8 : 2.4) : fh ? 2.6 : 1.8;
+    const curve = fh ? -backhand(a) * (a.lefty ? 1.6 : 0.7) : 0;
+    // The right-hander goes to the net behind a short ball. The left-hander seldom does.
+    const short = Math.abs(a.z) < 9.3;
+
+    const forward = o.vz * o.face;
+    if (Math.abs(o.z) < 7.2 || (forward > 3.1 && Math.abs(o.z) < 9.9)) {
+      const lob = Math.random() < 0.27 + 0.19 * stretch;
+      const past = o.x > 0.6 ? -1 : o.x < -0.6 ? 1 : Math.random() < 0.5 ? -1 : 1;
+      const tx = lob
+        ? clamp(o.x + gauss() * 0.85, -3.1, 3.1)
+        : Math.random() < 0.39
+          ? rnd(-1.45, 1.45)
+          : past * rnd(1.5, 3.75);
+      const depth = lob ? rnd(7.1, 10.6) : rnd(7.6, 10.8);
+      const distance = Math.abs(a.face * depth - b.p.z);
+      const flight = lob ? rnd(1.42, 1.66) : clamp(distance / 20, 0.76, 1.22) + stretch * 0.14;
+      this.launch(tx, a.face * depth, flight, true, lob ? 0 : 1.24);
+      this.struck(a, lob ? 0.56 : 0.83);
+      return;
     }
-    // Now and then, go for the lines. Against a visitor, CPU plays with more
-    // margin and more loop, which gives time to reach the ball.
-    const bold = Math.random() < (vsHuman ? 0.1 : 0.3);
+
+    // Now and then, go for the lines: the right-hander most of all, with the forehand.
+    // Against a visitor, CPU plays with more margin and more loop, which gives time to
+    // reach the ball.
+    const risk = slice || high > 0.4 ? 0 : a.lefty ? (fh ? 0.42 : 0.24) : fh ? 0.5 : 0.2;
+    const bold = Math.random() < risk * (vsHuman ? (returning ? 0 : 0.4) : 1);
+    if (!returning && stretch < 0.98 && Math.random() < (short ? (a.lefty ? 0.4 : 0.9) : bold && !a.lefty ? 0.35 : 0))
+      a.attacking = true;
     const wide = vsHuman ? (bold ? 3.2 : 2.7) : bold ? 3.85 : 3.45;
+    const weak = backhand(o);
     let tx: number;
-    if (Math.random() < 0.62) tx = (o.x >= 0 ? -1 : 1) * rnd(1.6, wide);
-    else tx = rnd(-2.4, 2.4);
-    let depth = rnd(7.6, bold ? 11.3 : 10.9);
-    const T = (bold ? rnd(0.87, 1.06) : rnd(1.1, 1.3)) + stretch * 0.17 + (vsHuman ? 0.15 : 0);
-    const sigma = (0.6 + stretch * 1.0 + (bold ? 0.1 : 0)) * a.err;
-    tx += gauss() * sigma;
-    depth += gauss() * sigma * 1.2;
-    // Against a visitor, CPU makes unforced errors, more as the rally gets long.
-    const n = this.cpuShots++;
-    const miss = vsHuman ? 0.06 + Math.min(0.14, n * 0.012) + stretch * 0.08 : 0;
     const roll = Math.random();
-    if (roll < miss * 0.5) {
+    if (a.lefty)
+      // The plan of 2008: the forehand goes to the backhand again and again.
+      tx = roll < (fh ? 0.66 : 0.42) ? weak * rnd(1.5, wide) : roll < 0.84 ? rnd(-1.6, 1.6) : -weak * rnd(1.6, wide);
+    else if (returning || slice) tx = roll < 0.32 ? weak * rnd(1, wide) : rnd(-2.6, 1) * weak;
+    else {
+      // Into the open court, across it or from the inside to the outside.
+      const open = (o.x >= 0 ? -1 : 1) * rnd(1.6, wide);
+      tx = roll < 0.52 ? open : roll < 0.82 ? -Math.sign(b.p.x || 1) * rnd(1.5, wide) : rnd(-2, 2);
+    }
+    let depth = slice ? rnd(7.2, 10.9) : rnd(7.8, bold ? 11.3 : 10.9) - high * rnd(0.6, 2.8);
+    const pace = slice ? rnd(1.28, 1.5) : bold ? rnd(0.82, 0.98) : fh ? rnd(0.98, 1.17) : rnd(1.06, 1.26);
+    const T = pace + stretch * 0.17 + high * 0.12 + (vsHuman && !slice ? 0.2 : 0);
+    const sigma = (0.55 + stretch + high * 0.35 + (bold ? 0.15 : 0) - (slice ? 0.15 : 0)) * a.err;
+    tx += gauss() * sigma * 0.8;
+    depth += gauss() * sigma * 1.1;
+    // Unforced errors, more as the rally gets long.
+    const n = this.cpuShots++;
+    const loose = (a.lefty ? 0.02 : 0.055) + high * 0.12 + (bold ? 0.04 : 0) + (returning ? 0.05 : 0) - (slice ? 0.02 : 0);
+    const miss = loose + stretch * (a.lefty ? 0.08 : 0.14) + Math.min(0.14, n * 0.012) + (vsHuman ? 0.035 : 0);
+    const error = Math.random();
+    if (error < miss * 0.5) {
       // Long or wide.
       if (Math.random() < 0.55) depth = rnd(K.HALF_LEN + 0.35, K.HALF_LEN + 1.5);
       else tx = (tx >= 0 ? 1 : -1) * rnd(K.SINGLES_W + 0.3, K.SINGLES_W + 1.1);
-      this.launch(tx, a.face * depth, T, true);
-    } else if (roll < miss || Math.random() < 0.012 * a.err + stretch * 0.06 + (bold ? 0.02 : 0)) {
+      this.launch(tx, a.face * depth, T, true, spin, curve);
+    } else if (error < miss) {
       this.launch(tx, a.face * 1.2, 0.75, false);
     } else {
-      this.launch(tx, a.face * depth, T, true);
+      this.launch(tx, a.face * depth, T, true, spin, curve);
     }
-    this.struck(a, 0.7 - stretch * 0.1);
+    this.struck(a, slice ? 0.42 : (fh ? 0.74 : 0.66) + (bold ? 0.14 : 0) - stretch * 0.1);
   }
 
   private humanShot(a: Actor, q: number) {
@@ -625,19 +697,26 @@ export class Game {
       this.struck(a, 0.55);
       return;
     }
-    let tx = Math.abs(ix) < 0.15 ? clamp(b.p.x * 0.35 + gauss() * 0.5, -2.5, 2.5) : ix * 3.15;
-    let depth = iy > 0.3 ? 10.4 : iy < -0.3 ? 5.0 : 9.0;
-    const T = 1.0 + (1 - q) * 0.45 - (iy > 0.3 ? 0.08 : 0) + (iy < -0.3 ? 0.14 : 0);
+    // With no aim, the ball goes to the backhand of the rival.
+    const fh = this.stroke === "fh";
+    const slice = this.stroke === "slice";
+    const weak = backhand(this.rival);
+    let tx = Math.abs(ix) < 0.15 ? weak * (fh ? 1.9 : 1.1) + gauss() * 0.5 : ix * 3.15;
+    let depth = iy > 0.3 ? 10.4 : iy < -0.3 ? 5.0 : slice ? 9.6 : 9.2;
+    const T =
+      (slice ? 1.26 : 1.0) + (1 - q) * (slice ? 0.2 : 0.45) - (iy > 0.3 ? 0.08 : 0) + (iy < -0.3 ? 0.14 : 0);
     // A clean hit is accurate. A stretched one sprays.
-    const sigma = 0.18 + (1 - q) * 0.85 + (Math.abs(ix) > 0.6 ? 0.06 : 0) + (iy > 0.3 ? 0.12 : 0);
+    const sigma = 0.18 + (1 - q) * (slice ? 0.5 : 0.85) + (Math.abs(ix) > 0.6 ? 0.06 : 0) + (iy > 0.3 ? 0.12 : 0);
     tx += gauss() * sigma;
     depth += gauss() * sigma * 1.2;
-    if (Math.random() < Math.max(0, 0.5 - q) * 0.5) {
+    if (Math.random() < Math.max(0, 0.5 - q) * (slice ? 0.2 : 0.5)) {
       this.launch(tx, a.face * 1.2, 0.7, false);
     } else {
-      this.launch(tx, a.face * Math.max(1.5, depth), T, true, this.stroke === "fh" ? 3.2 : 1.72);
+      // The heavy forehand of a left-hander jumps to the shoulder of the rival.
+      const spin = fh ? 3.4 + q * 1.6 : slice ? -3 : 2.2;
+      this.launch(tx, a.face * Math.max(1.5, depth), T, true, spin, fh ? -backhand(a) * 1.6 : 0);
     }
-    this.struck(a, 0.6 + q * 0.3);
+    this.struck(a, slice ? 0.45 : 0.6 + q * 0.3);
   }
 
   private struck(a: Actor, volume: number) {
@@ -706,8 +785,8 @@ export class Game {
         }
         if (this.serveContactAt && now >= this.serveContactAt) {
           const drop = this.tossApexH - b.p.y;
-          const q = a.cpu ? rnd(0.5, 1) : clamp(1 - (drop - 0.35) / 0.95, 0, 1);
-          this.doServe(a, q, a.cpu ? rnd(-0.9, 0.9) : this.input.x);
+          const q = a.cpu ? rnd(0.84, 1) : clamp(1 - (drop - 0.35) / 0.95, 0, 1);
+          this.doServe(a, q, a.cpu ? this.serveAim() : this.input.x);
         } else if (!this.serveContactAt && b.p.y < 1.25 && b.v.y < 0) {
           // Let the toss drop: no penalty, go again.
           a.rig.stop();
@@ -768,7 +847,9 @@ export class Game {
               : "bhVolley"
             : fh
               ? "fh"
-              : "bh";
+              : this.stroke === "slice"
+                ? "slice"
+                : "bh";
         if (actual !== this.stroke) a.rig.play(actual);
         this.stroke = actual;
         const offX = Math.max(0, Math.abs(dx) - reach * 0.72) / (reach * 0.28);
@@ -824,9 +905,12 @@ export class Game {
       if (a.plan && now >= a.reactAt) {
         gx = a.plan.sx;
         gz = a.plan.sz;
+        top *= a.lunge;
       } else if (this.phase === "rally") {
-        gx = clamp(this.ball.p.x * 0.18, -1.5, 1.5);
-        gz = -a.face * (a.attacking ? 3.76 : K.HALF_LEN + 1.3);
+        // A step to the backhand side leaves more room for the forehand.
+        gx = clamp(this.ball.p.x * 0.18, -1.5, 1.5) + backhand(a) * (a.cpu ? (a.lefty ? 0.75 : 0.35) : 0);
+        // The left-hander waits deep. The right-hander takes the ball early.
+        gz = -a.face * (a.attacking ? 3.76 : K.HALF_LEN + (a.lefty ? 1.9 : 0.95));
         top = a.maxSpeed * (a.attacking ? 1 : 0.6);
       } else {
         top = 3.4;
@@ -881,7 +965,7 @@ export class Game {
         const d = Math.hypot(a.x - plan.sx, a.z - plan.sz);
         a.plan = null;
         const lateral = Math.abs(a.x - this.ball.p.x);
-        const limit = plan.side === "smash" ? 0.8 : plan.side === "bh" ? 1.14 : 1.4;
+        const limit = plan.side === "smash" ? 0.8 : plan.side === "bh" ? 1.14 : plan.side === "slice" ? 1.3 : 1.4;
         if (d <= REACH && lateral < limit && this.canHit(a)) {
           // A ball that makes the player run hard is returned with less control.
           const forced = Math.max(0, plan.effort - 0.45) * 1.5;
@@ -902,6 +986,8 @@ export class Game {
     b.p.y -= 0.5 * gravity * h * h;
     b.v.y -= gravity * h;
     if (b.state === "toss") return;
+    b.p.x += 0.5 * this.curve * h * h;
+    b.v.x += this.curve * h;
 
     // Net.
     if (pz !== b.p.z && pz * b.p.z <= 0) {
@@ -924,13 +1010,14 @@ export class Game {
     // Grass.
     if (b.p.y < K.BALL_R && b.v.y < 0) {
       b.p.y = K.BALL_R;
-      this.spin = 0;
+      const { up, on } = rebound(this.spin);
+      this.spin = this.curve = 0;
       const speed = -b.v.y;
       if (b.state === "live") this.onBounce();
       if (speed > 1.2) this.listener.onSound("bounce", clamp(speed / 9, 0.15, 0.7));
-      b.v.y = speed * E;
-      b.v.x *= F;
-      b.v.z *= F;
+      b.v.y = speed * up;
+      b.v.x *= on;
+      b.v.z *= on;
       if (b.v.y < 0.7) b.v.y = 0;
     }
     if (b.p.y <= K.BALL_R + 0.001 && b.v.y === 0) {

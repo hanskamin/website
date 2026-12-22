@@ -11,7 +11,7 @@ import { Game, type Call, type GameSnapshot } from "./game";
 import { createCourtCache } from "./courtCache";
 import { matchEffects } from "./matchEffects";
 import {
-  createSun,
+  createShade,
   glow,
   light,
   lit,
@@ -81,7 +81,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
   const lowPower = coarse || window.innerWidth < 820 || !!software;
   const hdr = !software && !!gl.getExtension("EXT_color_buffer_float");
   gl.getExtension("OES_texture_float_linear");
-  setShadowTaps(software ? 4 : lowPower ? 8 : 18);
+  setShadowTaps(software ? 4 : lowPower ? 6 : 12);
   setFilmed(hdr);
   const sharpest = Math.min(window.devicePixelRatio, lowPower ? 1.5 : 2);
   let density = sharpest;
@@ -95,9 +95,9 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(31, 1.6, 0.3, 900);
-  const sun = createSun(renderer, {
+  const shade = createShade(renderer, {
     still: software ? 1024 : lowPower ? 2048 : 4096,
-    moving: software ? 512 : lowPower ? 1024 : 2048,
+    moving: software ? 256 : lowPower ? 512 : 1024,
   });
   const film = hdr
     ? createFilm(renderer, {
@@ -166,12 +166,13 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
         vec4 nap=texture2D(field,vMapUv*vec2(3.,1.5))-.5;
         diffuseColor.rgb*=1.+nap.x*.35;`,
       normal: "normal=normalize(normal+(nap.yzw)*.55);",
-      sun: `
+      thin: true,
+      lamp: `
         RE_Direct(ray,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
         // The nap catches light past the terminator and around the rim.
-        float side_=dot(geometryNormal,ray.direction);
+        float lit_=dot(geometryNormal,ray.direction);
         float rim_=pow(1.-saturate(dot(geometryNormal,geometryViewDir)),2.5);
-        reflectedLight.directDiffuse+=ray.color*diffuseColor.rgb*(.07*smoothstep(-.5,.4,side_)+.13*rim_*smoothstep(-.7,.3,side_));`,
+        reflectedLight.directDiffuse+=ray.color*diffuseColor.rgb*(.07*smoothstep(-.5,.4,lit_)+.13*rim_*smoothstep(-.7,.3,lit_));`,
     }),
   );
   ball.layers.enable(BLURRED);
@@ -577,14 +578,10 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       const a = i ? game.rival : game.player;
       if (!inside) a.rig.fit(game.paused ? 0 : dt);
       a.rig.root.scale.setScalar(THREE.MathUtils.lerp(1.11, K.PLAYER_SCALE, cur.play));
-      if (cache) {
-        shadow.scale.set(1.06, 1.79, 1);
-        shadow.rotation.z = 1.025;
-        shadow.material.opacity = 0.62;
-      }
+      if (cache) shadow.material.opacity = 0.62;
       shadow.visible = !inside;
       const position = a.rig.root.position;
-      shadow.position.set(position.x + (cache ? 0.34 : 0), 0.024, position.z + (cache ? 0.21 : 0));
+      shadow.position.set(position.x, 0.024, position.z);
     });
     for (const { rig, shoe, shade } of footprints) {
       shade.position
@@ -623,9 +620,9 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       scene.updateMatrixWorld();
       if (stale) {
         stale = false;
-        sun.still(scene);
+        shade.still(scene);
       }
-      sun.moving(scene, [rigs.player.root, rigs.rival.root]);
+      shade.moving([rigs.player.root, rigs.rival.root]);
       court.follow(camera);
       if (film) {
         const near = replaying || close > 0;
@@ -712,7 +709,7 @@ export function createWorld(canvas: HTMLCanvasElement, opts: WorldOptions): Worl
       ball.material.dispose();
       blob.material.dispose();
       marker.material.dispose();
-      sun.dispose();
+      shade.dispose();
       sky.dispose();
       film?.dispose();
       motion?.dispose();

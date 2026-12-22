@@ -121,7 +121,7 @@ export function foliage(rnd: () => number, leaves = 46) {
   return finish(s);
 }
 
-/** Leaves and petals let the sun through. */
+/** Leaves and petals let the light of the lamps through. */
 export function growing(geometry: THREE.BufferGeometry, count: number) {
   const material = lit(
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, side: THREE.DoubleSide }),
@@ -135,12 +135,11 @@ export function growing(geometry: THREE.BufferGeometry, count: number) {
         #ifdef USE_INSTANCING_COLOR
           vColor.rgb=petal>.5?color*instanceColor:color*(.62+.5*instanceColor.g);
         #endif`,
-      sun: `
-        irradiance*=.8;
-        RE_Direct(ray,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
-        float thin_=saturate(-dot(geometryNormal,ray.direction))*.8+.1;
+      thin: true,
+      ambient: "irradiance*=.8;",
+      lamp: `
         vec3 glow_=mix(vec3(1.05,1.2,.45),vec3(1.),vPetal);
-        reflectedLight.directDiffuse+=ray.color*thin_*glow_*material.diffuseColor*RECIPROCAL_PI*.75;`,
+        reflectedLight.directDiffuse+=(vLamps+(vBehind*.7+vLamps*.1)*glow_)*material.diffuseColor*RECIPROCAL_PI;`,
     },
   );
   const mesh = new THREE.InstancedMesh(geometry, material, count);

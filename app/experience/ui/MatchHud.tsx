@@ -334,7 +334,7 @@ export default function MatchHud({
                 </li>
                 <li>
                   <b>Aim</b>
-                  Hold a direction as you swing
+                  Hold a direction as you swing. If you hold none, the ball goes to the backhand
                 </li>
                 <li>
                   <b>At net</b>

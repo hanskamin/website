@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { MOVING_SHADOW, lit } from "./light";
+import { MOVING_SHADOW, ROUGH_SHADOW, lit } from "./light";
 import { BLURRED } from "./motion";
 import type { PlayerRig } from "./players";
 
@@ -169,8 +169,9 @@ export function racquet(rig: PlayerRig) {
   strings.forEach((g) => g.dispose());
   const all = [body, grip, bed];
   for (const mesh of all) {
-    mesh.layers.enable(MOVING_SHADOW);
     mesh.layers.enable(BLURRED);
+    // The strings are thinner than a point of the shadow map.
+    if (mesh !== bed) [MOVING_SHADOW, ROUGH_SHADOW].forEach((layer) => mesh.layers.enable(layer));
     rig.racquet.add(mesh);
   }
   rig.dress({

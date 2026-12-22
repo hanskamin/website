@@ -7,6 +7,8 @@ SCALE = 0.09
 BONES = ["pelvis", "waist", "chest", "neck", "head"] + [f"{n}{s}" for s in "RL" for n in
     ("clavicle", "upper0", "upper1", "fore0", "fore1", "hand", "finger0", "finger1", "thigh0", "thigh1", "shin", "foot", "toe")]
 INDEX = {n: i for i, n in enumerate(BONES)}
+# The free hand of a player also has a thumb, an index finger and a last joint for the others.
+FREE = ["finger0", "finger1", "finger2", "index0", "index1", "index2", "thumb0", "thumb1"]
 
 def bone_of(name):
     base, _, side = name.partition(".")
@@ -71,7 +73,19 @@ class Athlete:
             self.raw[bone] = (ids, ws)
             np.add.at(self.w[:, INDEX[bone_of(bone)]], ids, ws)
         total = self.w.sum(1, keepdims=True); total[total == 0] = 1
-        self.w /= total
+        self.w /= total; self.total = total[:, 0]
+
+    def free_hand(self):
+        """Weights for FREE. They replace the simple fingers of the free hand."""
+        s = self.free; w = np.hstack([self.w, np.zeros((len(self.w), len(FREE)))]); new = len(BONES)
+        w[:, [INDEX["finger0" + s], INDEX["finger1" + s]]] = 0
+        for f in range(1, 6):
+            for k in range(3):
+                ids, ws = self.raw[f"finger{f}-{k + 1}.{s}"]; ws = ws / self.total[ids]
+                name = f"thumb{min(k, 1)}" if f == 1 else f"index{k}" if f == 2 else f"finger{k}"
+                np.add.at(w[:, new + FREE.index(name)], ids, ws)
+                if f == 1: np.add.at(w[:, INDEX["hand" + s]], ids, -ws)
+        return np.maximum(w, 0)
 
     def j(self, name, end="head"): return self.h.joint(f"{name}____{end}")
 
@@ -110,11 +124,12 @@ class Athlete:
         chains = {}
         for f in range(1, 6): chains[f] = [J(f"finger{f}-{k}.{s}") for k in (1, 2, 3)] + [J(f"finger{f}-3.{s}", "tail")]
         out = v.copy(); acc = np.zeros(len(v)); new = np.zeros_like(v)
-        moved = np.zeros(len(v))
+        moved = np.zeros(len(v)); self.knuckles = {}
         for f in range(1, 6):
             M, joint = np.eye(3), chains[f][0].copy(); at = joint.copy()
             axis = unit(np.cross(palm, unit(chains[f][3] - chains[f][0])))
             for k in range(3):
+                self.knuckles[f, k] = at.copy()
                 if f == 1:
                     rots = thumb[k]
                     M = M @ np.eye(3)
@@ -157,4 +172,7 @@ class Athlete:
             out["finger1" + s] = (J(f"finger2-2.{s}") + J(f"finger5-2.{s}")) / 2
             out["thigh" + s] = J(f"upperleg01.{s}"); out["shin" + s] = J(f"lowerleg01.{s}"); out["foot" + s] = J(f"foot.{s}")
             out["toe" + s] = (J(f"toe2-1.{s}") + J(f"toe5-1.{s}")) / 2
+        at = self.knuckles
+        for k in range(3): out[f"finger{k}"] = (at[3, k] + at[4, k] + at[5, k]) / 3; out[f"index{k}"] = at[2, k]
+        for k in range(2): out[f"thumb{k}"] = at[1, k]
         return out

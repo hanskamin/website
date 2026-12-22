@@ -6,7 +6,7 @@ import { replay } from "../app/experience/three/replay.ts";
 import { readGallery } from "../app/experience/three/gallery.ts";
 import { Game, pointLabels } from "../app/experience/three/game.ts";
 import { createPlayers, PlayerRig } from "../app/experience/three/players.ts";
-import { PLAYER_SCALE } from "../app/experience/three/constants.ts";
+import { HALF_LEN, PLAYER_SCALE, SERVICE_Z } from "../app/experience/three/constants.ts";
 import { randomSource } from "../app/experience/three/turf.ts";
 
 test("deuce and advantage", () => {
@@ -180,6 +180,129 @@ test("a bounce, an unreturned serve and an unreachable lob cannot become net win
   });
 });
 
+test("the computer players repeat the patterns of the 2008 final", () => {
+  const original = Math.random;
+  const rigs = createPlayers();
+  // Only the match logic counts here, so leave out the poses.
+  for (const rig of Object.values(rigs)) rig.update = (dt) => void (rig.age += dt);
+  const n = {};
+  const add = (key, value = 1) => (n[key] = (n[key] ?? 0) + value);
+  let shots = 0;
+  let served = 1;
+  let before = 0;
+  try {
+    Math.random = randomSource(20080706);
+    const game = new Game(rigs, {
+      onState() {},
+      onSound(kind) {
+        if (kind === "serve") {
+          shots = 0;
+          served = game.serveNo;
+          add("serves" + served);
+          add("mph" + served, game.ball.v.length() * 2.237);
+        }
+        if (kind !== "hit") return;
+        shots++;
+        const who = game.ball.lastHit;
+        add(who);
+        add(who + game.lastStroke);
+        if (who === "rival") return;
+        if (shots === 2) add("second");
+        if (game.lastStroke !== "fh") return;
+        if (shots === 2) add("secondForehand");
+        if (game.predict()?.bx > 0) add("toBackhand");
+      },
+      onCall(call) {
+        if (!call) return;
+        if (call.title === "FAULT") return add("faults");
+        add("points" + served);
+        if (game.points.player > before) add("won" + served);
+      },
+    });
+    for (let i = 0; i < 60 * 9000; i++) {
+      before = game.points.player;
+      game.update(1 / 60);
+    }
+    const between = (value, low, high) => {
+      expect(value).toBeGreaterThan(low);
+      expect(value).toBeLessThan(high);
+    };
+    // The left-hander put 73 % of the first serves in, at 113 mph at most times.
+    between(1 - n.faults / n.serves1, 0.68, 0.8);
+    between(n.mph1 / n.serves1, 100, 114);
+    between(n.mph2 / n.serves2, 80, 95);
+    between(n.won1 / n.points1, 0.58, 0.76);
+    between(n.won2 / n.points2, 0.48, 0.74);
+    // The forehand goes to the backhand, and follows most serves.
+    between(n.playerfh / n.player, 0.62, 0.85);
+    between(n.toBackhand / n.playerfh, 0.62, 0.85);
+    between(n.secondForehand / n.second, 0.58, 0.8);
+    // The right-hander slices with one hand and comes to the net.
+    between(n.rivalslice / n.rival, 0.2, 0.42);
+    expect(n.rivalfhVolley + n.rivalbhVolley + n.rivalsmash).toBeGreaterThan(10);
+  } finally {
+    Math.random = original;
+    rigs.player.dispose();
+    rigs.rival.dispose();
+  }
+});
+
+test("topspin jumps, slice stays low, and the serve finds the backhand", () => {
+  const rigs = createPlayers();
+  const original = Math.random;
+  try {
+    Math.random = () => 0.5;
+    const game = new Game(rigs, { onState() {}, onCall() {}, onSound() {} });
+    game.setMode("match");
+    /** The height of the ball when it comes to the player at the baseline. */
+    const rise = (stroke) => {
+      game.startMatch();
+      game.phase = "rally";
+      Object.assign(game.player, { x: 0, z: HALF_LEN + 1 });
+      Object.assign(game.ball, { state: "live", lastHit: "rival", isServe: false, bounces: 0 });
+      game.ball.p.set(-0.8, 1, HALF_LEN + 0.5);
+      game.stroke = stroke;
+      game.humanShot(game.player, 1);
+      return game.predict(-HALF_LEN - 1);
+    };
+    const [forehand, backhand, slice] = ["fh", "bh", "slice"].map(rise);
+    expect(forehand.cy).toBeGreaterThan(1.05);
+    expect(forehand.cy).toBeGreaterThan(backhand.cy + 0.15);
+    expect(slice.cy).toBeLessThan(0.75);
+    // With no aim, both strokes go to the backhand of the right-hander.
+    expect(forehand.bx).toBeGreaterThan(1.2);
+    expect(backhand.bx).toBeGreaterThan(0.5);
+    for (const points of [0, 1]) {
+      const landing = [-1, 0, 1].map((aim) => {
+        game.startMatch();
+        game.points.player = points;
+        game.ball.p.set(points ? -1 : 1, 2.7, HALF_LEN + 0.2);
+        game.doServe(game.player, 1, aim);
+        const { bx, bz, net } = game.predict();
+        expect(net).toBe(false);
+        expect(-bz).toBeLessThan(SERVICE_Z);
+        expect(Math.sign(bx)).toBe(points ? 1 : -1);
+        expect(game.ball.v.length() * 2.237).toBeGreaterThan(104);
+        return bx;
+      });
+      expect(landing[1]).toBeGreaterThan((landing[0] + landing[2]) / 2 + 0.3);
+      expect(landing[2]).toBeGreaterThan(landing[1]);
+    }
+  } finally {
+    Math.random = original;
+    rigs.player.dispose();
+    rigs.rival.dispose();
+  }
+});
+
+test("a wide or low ball on the backhand side is sliced with one hand", () => {
+  incoming({ x: 1.3, y: 0.9, z: 13, bounces: 1 }, ({ game, contact, hoop }) => {
+    expect(game.lastStroke).toBe("slice");
+    expect(hoop.distanceTo(contact)).toBeLessThan(0.2);
+  });
+  incoming({ x: 0.7, y: 1.2, z: 13, bounces: 1 }, ({ game }) => expect(game.lastStroke).toBe("bh"));
+});
+
 test("arms stay connected and recover smoothly from strokes, misses and cancelled tosses", () => {
   const rigs = createPlayers();
   try {
@@ -218,9 +341,9 @@ test("arms stay connected and recover smoothly from strokes, misses and cancelle
             });
           }
         }
-        for (const stroke of ["fh", "bh", "fhVolley", "bhVolley", "smash", "serveHit"]) {
+        for (const stroke of ["fh", "bh", "slice", "fhVolley", "bhVolley", "smash", "serveHit"]) {
           const high = stroke === "smash" || stroke === "serveHit";
-          ball.set(hand * (high ? 0.2 : stroke.startsWith("bh") ? -0.73 : 0.81), high ? 2.62 : 1.04, 0.46);
+          ball.set(hand * (high ? 0.2 : /^(bh|slice)/.test(stroke) ? -0.73 : 0.81), high ? 2.62 : 1.04, 0.46);
           if (stroke === "serveHit") {
             advance(0.6, 0, true);
             rig.play("toss");
@@ -231,8 +354,14 @@ test("arms stay connected and recover smoothly from strokes, misses and cancelle
           rig.contact(ball);
           advance(0.2);
           if (stroke === "fh") {
-            expect(hand * racquet.position.x).toBeLessThan(-0.25);
-            expect(racquet.position.y).toBeLessThan(1.65);
+            // The right-hander ends across the chest, the left-hander above the head.
+            if (rig.look.lefty) {
+              expect(hand * racquet.position.x).toBeGreaterThan(0);
+              expect(racquet.position.y).toBeGreaterThan(1.7);
+            } else {
+              expect(hand * racquet.position.x).toBeLessThan(-0.25);
+              expect(racquet.position.y).toBeLessThan(1.65);
+            }
           }
           advance(0.2);
           advance(0.6, -6.2);

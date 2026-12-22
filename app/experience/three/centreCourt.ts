@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { Builder, canvasFont, canvasTexture, type Finish } from "./builder";
 import { MATCH_X, MATCH_Z, NET_POST_X } from "./constants";
 import { gallery } from "./gallery";
-import { glow, lit } from "./light";
+import { BANKS, glow, lit } from "./light";
 import { matchLawn, randomSource } from "./turf";
 import { net, plinth, shadow } from "./stadium";
 import { buildClub } from "./club";
@@ -18,6 +18,31 @@ const pi = Math.PI,
   half = pi / 2;
 const frame = (x: number, y: number, z: number, yaw = 0) =>
   new THREE.Matrix4().makeRotationY(yaw).setPosition(x, y, z);
+
+/** Racks of lamps on the inner edge of the roof, turned to the court. */
+function floodlights(b: Builder) {
+  const lenses = new Builder();
+  for (const at of BANKS) {
+    const yaw = Math.atan2(-at.x, -at.z * 0.55);
+    const rack = frame(at.x, at.y - 0.25, at.z, yaw).multiply(new THREE.Matrix4().makeRotationX(0.42));
+    b.sub(rack, () => {
+      b.finish("steel");
+      for (const y of [-0.62, 0, 0.62]) b.box(4.5, 0.05, 0.07, steel, 0, y, -0.2);
+      for (const x of [-2.1, -0.7, 0.7, 2.1]) b.box(0.06, 1.7, 0.07, steel, x, 0, -0.26);
+      b.finish("plastic");
+      for (let i = 0; i < 24; i++) {
+        const x = ((i % 8) - 3.5) * 0.55,
+          y = (Math.floor(i / 8) - 1) * 0.62;
+        b.cyl(0.21, 0.13, 0.2, 0x191d1e, x, y, -0.08, [half, 0, 0], 14);
+        lenses.sub(rack, () => lenses.cyl(0.18, 0.18, 0.02, 0xffffff, x, y, 0.03, [half, 0, 0], 14));
+      }
+    });
+  }
+  const lit = lenses.build(glow(new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.965, 0.88) }), 46));
+  lit.name = "lamps";
+  lit.layers.set(0);
+  return lit;
+}
 
 export function centreCourt(renderer: THREE.WebGLRenderer, fine: boolean, invalidate: () => void) {
   const group = new THREE.Group(),
@@ -37,7 +62,7 @@ export function centreCourt(renderer: THREE.WebGLRenderer, fine: boolean, invali
     ]),
   ];
   function panel(w: number, h: number, basis: THREE.Matrix4, map: THREE.Texture, dynamic = false) {
-    const material = map === wall ? canvas : glow(new THREE.MeshBasicMaterial({ map }), 1.6);
+    const material = map === wall ? canvas : glow(new THREE.MeshBasicMaterial({ map }), 1.3);
     const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
     face.applyMatrix4(basis);
     (dynamic ? moving : group).add(face);
@@ -174,7 +199,7 @@ export function centreCourt(renderer: THREE.WebGLRenderer, fine: boolean, invali
         b.box(0.094, 0.081, 8.33, 0xd5dcd3, 0, 12.3, 4.21);
         b.box(0.21, 11.72, 0.27, 0x255949, 0, 5.86, 0);
         for (const y of [4.08, 7.34, 10.33]) {
-          b.finish("glass");
+          b.finish("window");
           b.box(w * 0.7, 1.95, 0.12, 0x264a4d, 0, y, -0.033);
           b.finish("paint");
           b.box(w * 0.76, 0.12, 0.21, 0x779788, 0, y - 1, -0.082);
@@ -191,6 +216,8 @@ export function centreCourt(renderer: THREE.WebGLRenderer, fine: boolean, invali
       });
     }
   }
+  group.add(floodlights(b));
+  b.finish("paint");
   b.box(11.62, 1.09, 1.86, deep, 0, 3.14, -20.52);
   b.box(11.69, 0.076, 1.92, 0x214737, 0, 3.72, -20.4);
   b.box(3.4, 2, 2.48, recess, 0, 4.33, -22.17);
@@ -272,9 +299,10 @@ export function centreCourt(renderer: THREE.WebGLRenderer, fine: boolean, invali
       c.fillRect(j % 5 ? -3 : -6, -198, j % 5 ? 6 : 12, j % 5 ? 14 : 32);
       c.rotate(pi / 30);
     }
+    // Ten past nine: the final ended a few minutes later.
     for (const [angle, l] of [
-      [-1.92, 106],
-      [0.83, 166],
+      [-1.483, 106],
+      [1.047, 166],
     ]) {
       c.save();
       c.rotate(angle);

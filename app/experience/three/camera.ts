@@ -4,9 +4,9 @@ const { lerp, smoothstep } = THREE.MathUtils;
 export const homeAngle = 0.31;
 export const homeTilt = 0.68;
 export const intro = {
-  position: new THREE.Vector3(4.31, 1.89, 16.48),
-  target: new THREE.Vector3(-0.27, 0.999, 12.22),
-  tan: 0.305,
+  position: new THREE.Vector3(4.31, 1.2, 16.48),
+  target: new THREE.Vector3(-0.27, 1.42, 12.22),
+  tan: 0.325,
 };
 
 export class CameraPose {
